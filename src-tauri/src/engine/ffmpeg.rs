@@ -51,24 +51,72 @@ pub struct CompressProgress {
     pub status: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CompressAdvancedOptions {
     #[serde(default)]
-    pub encoder_preset: Option<String>, // "ultrafast" | "fast" | "medium" | "slow"
+    pub encoder_preset: Option<String>, // "ultrafast" | "fast" | "medium" | "slow" | "veryslow"
     #[serde(default)]
-    pub max_height: Option<u32>,        // 1080 | 720 | 480
+    pub encoder_mode: Option<String>,   // "auto" | "gpu" | "cpu"
+    #[serde(default)]
+    pub bit_depth: Option<String>,      // "8bit" | "10bit"
+    #[serde(default)]
+    pub encoder_tune: Option<String>,   // "none" | "film" | "animation" | "grain" | "fastdecode" | "zerolatency"
+    #[serde(default)]
+    pub max_height: Option<u32>,        // 2160 | 1440 | 1080 | 720 | 480
     #[serde(default)]
     pub max_fps: Option<u32>,           // 60 | 30 | 24
     #[serde(default)]
-    pub audio_mode: Option<String>,     // "copy" | "aac_192" | "aac_128" | "aac_96" | "opus_96" | "none"
+    pub fps_mode: Option<String>,       // "source" | "peak" | "cfr"
+    #[serde(default)]
+    pub scale_algorithm: Option<String>, // "bicubic" | "lanczos"
+    #[serde(default)]
+    pub crop: Option<String>,           // "top:bottom:left:right" or "16:9" | "9:16" | "1:1" | "4:3"
+    #[serde(default)]
+    pub rotate: Option<u32>,            // 0 | 90 | 180 | 270
+    #[serde(default)]
+    pub flip_h: bool,
+    #[serde(default)]
+    pub flip_v: bool,
+    #[serde(default)]
+    pub sharpen: Option<String>,        // "none" | "light" | "medium" | "strong"
+    #[serde(default)]
+    pub denoise_level: Option<String>,  // "none" | "light" | "medium" | "strong"
+    #[serde(default)]
+    pub deinterlace_mode: Option<String>, // "none" | "decomb" | "yadif"
+    #[serde(default)]
+    pub force_bt709: bool,
+    #[serde(default)]
+    pub brightness: Option<f64>,        // -0.3 .. 0.3
+    #[serde(default)]
+    pub contrast: Option<f64>,          // 0.5 .. 1.5
+    #[serde(default)]
+    pub saturation: Option<f64>,        // 0.0 .. 2.0
+    #[serde(default)]
+    pub audio_mode: Option<String>,     // "aac_auto" | "copy" | "aac_320" | "aac_256" | "aac_192" | "aac_128" | "aac_96" | "opus_128" | "opus_96" | "opus_64" | "ac3_384" | "flac" | "none"
+    #[serde(default)]
+    pub audio_channels: Option<String>, // "original" | "stereo" | "mono"
     #[serde(default)]
     pub container: Option<String>,      // "mp4" | "mkv" | "webm"
+    #[serde(default)]
+    pub subtitle_path: Option<String>,
+    #[serde(default)]
+    pub subtitle_mode: Option<String>,  // "none" | "burn" | "embed"
     #[serde(default)]
     pub denoise: bool,
     #[serde(default)]
     pub deinterlace: bool,
     #[serde(default)]
     pub strip_metadata: bool,
+    #[serde(default = "default_true")]
+    pub keep_chapters: bool,
+    #[serde(default = "default_true")]
+    pub low_priority: bool,
+    #[serde(default)]
+    pub preview_start_sec: Option<f64>,
     #[serde(default)]
     pub trim_start: Option<f64>,
     #[serde(default)]
@@ -76,7 +124,7 @@ pub struct CompressAdvancedOptions {
     #[serde(default)]
     pub replace_original: bool,
     #[serde(default)]
-    pub normalize_lufs: Option<f64>, // e.g. -14.0 or -16.0
+    pub normalize_lufs: Option<f64>, // e.g. -14.0 or -16.0 or -23.0
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -103,6 +151,10 @@ pub struct CompressPreviewResult {
     pub sample_duration: f64,
     pub estimated_total_bytes: u64,
     pub encoder_used: String,
+    #[serde(default)]
+    pub original_sample_path: String,
+    #[serde(default)]
+    pub original_sample_bytes: u64,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -368,39 +420,48 @@ impl FfmpegEngine {
         chosen
     }
 
-    fn build_encoder_args_with_preset(encoder: &str, crf: u32, speed_preset: &str) -> Vec<String> {
+    fn build_encoder_args_with_preset_pro(
+        encoder: &str,
+        crf: u32,
+        speed_preset: &str,
+        encoder_tune: Option<&str>,
+        use_10bit: bool,
+    ) -> Vec<String> {
         let q = crf.clamp(14, 38).to_string();
         let nv_preset = match speed_preset {
             "ultrafast" => "p2",
             "fast" => "p4",
-            "slow" => "p7",
+            "slow" | "veryslow" => "p7",
             _ => "p5",
         };
         let sw_preset = match speed_preset {
             "ultrafast" => "veryfast",
             "fast" => "fast",
             "slow" => "slow",
+            "veryslow" => "veryslow",
             _ => "medium",
         };
         let svt_preset = match speed_preset {
             "ultrafast" => "10",
             "fast" => "8",
             "slow" => "4",
+            "veryslow" => "3",
             _ => "6",
         };
         let amf_quality = match speed_preset {
             "ultrafast" | "fast" => "speed",
-            "slow" => "quality",
+            "slow" | "veryslow" => "quality",
             _ => "balanced",
         };
 
-        match encoder {
+        let mut args = match encoder {
             "h264_nvenc" => vec![
                 "-c:v".into(), "h264_nvenc".into(),
                 "-preset".into(), nv_preset.into(),
                 "-rc".into(), "vbr".into(),
                 "-cq".into(), q,
                 "-b:v".into(), "0".into(),
+                "-rc-lookahead".into(), "32".into(),
                 "-spatial-aq".into(), "1".into(),
                 "-temporal-aq".into(), "1".into(),
             ],
@@ -416,36 +477,56 @@ impl FfmpegEngine {
                 "-qp_i".into(), q.clone(),
                 "-qp_p".into(), q,
             ],
-            "hevc_nvenc" => vec![
-                "-c:v".into(), "hevc_nvenc".into(),
-                "-preset".into(), nv_preset.into(),
-                "-rc".into(), "vbr".into(),
-                "-cq".into(), q,
-                "-b:v".into(), "0".into(),
-                "-spatial-aq".into(), "1".into(),
-                "-temporal-aq".into(), "1".into(),
-                "-tag:v".into(), "hvc1".into(),
-            ],
-            "hevc_qsv" => vec![
-                "-c:v".into(), "hevc_qsv".into(),
-                "-preset".into(), sw_preset.into(),
-                "-global_quality".into(), q,
-                "-tag:v".into(), "hvc1".into(),
-            ],
-            "hevc_amf" => vec![
-                "-c:v".into(), "hevc_amf".into(),
-                "-quality".into(), amf_quality.into(),
-                "-rc".into(), "cqp".into(),
-                "-qp_i".into(), q.clone(),
-                "-qp_p".into(), q,
-                "-tag:v".into(), "hvc1".into(),
-            ],
+            "hevc_nvenc" => {
+                let mut v = vec![
+                    "-c:v".into(), "hevc_nvenc".into(),
+                    "-preset".into(), nv_preset.into(),
+                    "-rc".into(), "vbr".into(),
+                    "-cq".into(), q,
+                    "-b:v".into(), "0".into(),
+                    "-rc-lookahead".into(), "32".into(),
+                    "-spatial-aq".into(), "1".into(),
+                    "-temporal-aq".into(), "1".into(),
+                    "-tag:v".into(), "hvc1".into(),
+                ];
+                if use_10bit {
+                    v.extend(["-profile:v".into(), "main10".into()]);
+                }
+                v
+            }
+            "hevc_qsv" => {
+                let mut v = vec![
+                    "-c:v".into(), "hevc_qsv".into(),
+                    "-preset".into(), sw_preset.into(),
+                    "-global_quality".into(), q,
+                    "-tag:v".into(), "hvc1".into(),
+                ];
+                if use_10bit {
+                    v.extend(["-profile:v".into(), "main10".into()]);
+                }
+                v
+            }
+            "hevc_amf" => {
+                let mut v = vec![
+                    "-c:v".into(), "hevc_amf".into(),
+                    "-quality".into(), amf_quality.into(),
+                    "-rc".into(), "cqp".into(),
+                    "-qp_i".into(), q.clone(),
+                    "-qp_p".into(), q,
+                    "-tag:v".into(), "hvc1".into(),
+                ];
+                if use_10bit {
+                    v.extend(["-profile:v".into(), "main10".into()]);
+                }
+                v
+            }
             "av1_nvenc" => vec![
                 "-c:v".into(), "av1_nvenc".into(),
                 "-preset".into(), nv_preset.into(),
                 "-rc".into(), "vbr".into(),
                 "-cq".into(), q,
                 "-b:v".into(), "0".into(),
+                "-rc-lookahead".into(), "32".into(),
                 "-spatial-aq".into(), "1".into(),
             ],
             "av1_qsv" => vec![
@@ -473,7 +554,7 @@ impl FfmpegEngine {
                 let cpu_used = match speed_preset {
                     "ultrafast" => "8",
                     "fast" => "6",
-                    "slow" => "4",
+                    "slow" | "veryslow" => "4",
                     _ => "5",
                 };
                 vec![
@@ -484,18 +565,41 @@ impl FfmpegEngine {
                     "-row-mt".into(), "1".into(),
                 ]
             }
-            "libx265" => vec![
-                "-c:v".into(), "libx265".into(),
-                "-preset".into(), sw_preset.into(),
-                "-crf".into(), q,
-                "-tag:v".into(), "hvc1".into(),
-            ],
+            "libx265" => {
+                let mut v = vec![
+                    "-c:v".into(), "libx265".into(),
+                    "-preset".into(), sw_preset.into(),
+                    "-crf".into(), q,
+                    "-tag:v".into(), "hvc1".into(),
+                ];
+                if use_10bit {
+                    v.extend(["-profile:v".into(), "main10".into()]);
+                }
+                v
+            }
             _ => vec![
                 "-c:v".into(), "libx264".into(),
                 "-preset".into(), sw_preset.into(),
                 "-crf".into(), q,
             ],
+        };
+
+        if let Some(tune) = encoder_tune {
+            let valid_tune = match encoder {
+                "libx264" => matches!(tune, "film" | "animation" | "grain" | "stillimage" | "fastdecode" | "zerolatency"),
+                "libx265" => matches!(tune, "grain" | "fastdecode" | "zerolatency" | "animation"),
+                _ => false,
+            };
+            if valid_tune {
+                args.extend(["-tune".into(), tune.into()]);
+            }
         }
+
+        args
+    }
+
+    fn build_encoder_args_with_preset(encoder: &str, crf: u32, speed_preset: &str) -> Vec<String> {
+        Self::build_encoder_args_with_preset_pro(encoder, crf, speed_preset, None, false)
     }
 
     #[allow(dead_code)]
@@ -503,8 +607,24 @@ impl FfmpegEngine {
         Self::build_encoder_args_with_preset(encoder, crf, "medium")
     }
 
-    pub async fn detect_video_encoder_with_preset(&self, codec: &str, crf: u32, speed_preset: &str) -> (String, Vec<String>) {
-        let enc = if codec.eq_ignore_ascii_case("av1") {
+    pub async fn detect_video_encoder_pro(
+        &self,
+        codec: &str,
+        crf: u32,
+        speed_preset: &str,
+        encoder_mode: &str,
+        encoder_tune: Option<&str>,
+        use_10bit: bool,
+    ) -> (String, Vec<String>) {
+        let enc = if encoder_mode.eq_ignore_ascii_case("cpu") {
+            if codec.eq_ignore_ascii_case("av1") {
+                self.probe_encoder_family(&["libsvtav1"], "libaom-av1", &Arc::new(parking_lot::RwLock::new(None))).await
+            } else if codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265") {
+                "libx265".to_string()
+            } else {
+                "libx264".to_string()
+            }
+        } else if codec.eq_ignore_ascii_case("av1") {
             self.probe_encoder_family(
                 &["av1_nvenc", "av1_qsv", "av1_amf", "av1_mf", "libsvtav1"],
                 "libaom-av1",
@@ -515,8 +635,12 @@ impl FfmpegEngine {
         } else {
             self.probe_encoder_family(&["h264_nvenc", "h264_qsv", "h264_amf"], "libx264", &self.cached_encoder).await
         };
-        let args = Self::build_encoder_args_with_preset(&enc, crf, speed_preset);
+        let args = Self::build_encoder_args_with_preset_pro(&enc, crf, speed_preset, encoder_tune, use_10bit);
         (enc, args)
+    }
+
+    pub async fn detect_video_encoder_with_preset(&self, codec: &str, crf: u32, speed_preset: &str) -> (String, Vec<String>) {
+        self.detect_video_encoder_pro(codec, crf, speed_preset, "auto", None, false).await
     }
 
     pub async fn detect_video_encoder_with_options(&self, codec: &str, crf: u32) -> (String, Vec<String>) {
@@ -569,10 +693,23 @@ impl FfmpegEngine {
     }
 
     pub fn create_command(&self) -> Command {
+        self.create_command_with_priority(false)
+    }
+
+    pub fn create_command_with_priority(&self, low_priority: bool) -> Command {
         let mut cmd = Command::new(&self.binary_path);
         cmd.kill_on_drop(true);
         #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        {
+            const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x00004000;
+            let flags = if low_priority {
+                CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+            } else {
+                CREATE_NO_WINDOW
+            };
+            cmd.creation_flags(flags);
+        }
+        let _ = low_priority;
         cmd
     }
 
@@ -2836,24 +2973,140 @@ impl FfmpegEngine {
         Ok(format!("data:image/png;base64,{}", b64))
     }
 
-    fn build_compress_vf(opts: &CompressAdvancedOptions) -> Option<String> {
+    fn escape_ffmpeg_filter_path(path: &str) -> String {
+        path.replace('\\', "/")
+            .replace(':', "\\:")
+            .replace('\'', "\\'")
+            .replace('[', "\\[")
+            .replace(']', "\\]")
+    }
+
+    fn build_compress_vf_with_fps(opts: &CompressAdvancedOptions, source_fps: f64) -> Option<String> {
         let mut filters: Vec<String> = Vec::new();
-        if opts.deinterlace {
-            filters.push("yadif=mode=0".to_string());
+
+        // 1. Deinterlace / Decomb
+        let deint = opts.deinterlace_mode.as_deref().unwrap_or(if opts.deinterlace { "yadif" } else { "none" });
+        match deint {
+            "decomb" => filters.push("yadif=mode=0:deint=interlaced".to_string()),
+            "yadif" => filters.push("yadif=mode=0".to_string()),
+            _ => {}
         }
-        if opts.denoise {
-            filters.push("hqdn3d=1.5:1.5:6:6".to_string());
+
+        // 2. Crop (manual top:bottom:left:right or aspect ratio preset)
+        if let Some(ref crop_str) = opts.crop {
+            let trimmed = crop_str.trim();
+            if !trimmed.is_empty() && trimmed != "none" {
+                match trimmed {
+                    "16:9" => filters.push("crop='min(iw,ih*16/9)':'min(ih,iw*9/16)'".to_string()),
+                    "9:16" => filters.push("crop='min(iw,ih*9/16)':'min(ih,iw*16/9)'".to_string()),
+                    "1:1" => filters.push("crop='min(iw,ih)':'min(iw,ih)'".to_string()),
+                    "4:3" => filters.push("crop='min(iw,ih*4/3)':'min(ih,iw*3/4)'".to_string()),
+                    other => {
+                        let parts: Vec<u32> = other
+                            .split(':')
+                            .filter_map(|p| p.trim().parse::<u32>().ok())
+                            .collect();
+                        if parts.len() == 4 && parts.iter().any(|&v| v > 0) {
+                            let (top, bottom, left, right) = (parts[0], parts[1], parts[2], parts[3]);
+                            filters.push(format!(
+                                "crop=iw-{}-{}:ih-{}-{}:{}:{}",
+                                left, right, top, bottom, left, top
+                            ));
+                        }
+                    }
+                }
+            }
         }
+
+        // 3. Rotate & Flip
+        match opts.rotate.unwrap_or(0) {
+            90 => filters.push("transpose=1".to_string()),
+            180 => filters.push("transpose=1,transpose=1".to_string()),
+            270 => filters.push("transpose=2".to_string()),
+            _ => {}
+        }
+        if opts.flip_h {
+            filters.push("hflip".to_string());
+        }
+        if opts.flip_v {
+            filters.push("vflip".to_string());
+        }
+
+        // 4. Denoise
+        let denoise_lvl = opts.denoise_level.as_deref().unwrap_or(if opts.denoise { "light" } else { "none" });
+        match denoise_lvl {
+            "light" => filters.push("hqdn3d=1.5:1.5:6:6".to_string()),
+            "medium" => filters.push("hqdn3d=3.0:3.0:8:8".to_string()),
+            "strong" => filters.push("hqdn3d=6.0:6.0:12:12".to_string()),
+            _ => {}
+        }
+
+        // 5. Scale (with Lanczos or Bicubic)
         if let Some(max_h) = opts.max_height {
-            if max_h >= 240 && max_h <= 2160 {
-                filters.push(format!("scale=-2:'min(ih,{})'", max_h));
+            if (240..=2160).contains(&max_h) {
+                let algo = if opts.scale_algorithm.as_deref() == Some("lanczos") {
+                    ":flags=lanczos"
+                } else {
+                    ":flags=bicubic"
+                };
+                filters.push(format!("scale=-2:'min(ih,{})'{}", max_h, algo));
             }
         }
+
+        // 6. Sharpen (CAS)
+        match opts.sharpen.as_deref().unwrap_or("none") {
+            "light" => filters.push("cas=0.25".to_string()),
+            "medium" => filters.push("cas=0.5".to_string()),
+            "strong" => filters.push("cas=0.8".to_string()),
+            _ => {}
+        }
+
+        // 7. Color adjustments & BT.709
+        let br = opts.brightness.unwrap_or(0.0).clamp(-0.3, 0.3);
+        let ct = opts.contrast.unwrap_or(1.0).clamp(0.5, 1.5);
+        let sat = opts.saturation.unwrap_or(1.0).clamp(0.0, 2.0);
+        if br.abs() > 0.005 || (ct - 1.0).abs() > 0.005 || (sat - 1.0).abs() > 0.005 {
+            filters.push(format!("eq=brightness={:.3}:contrast={:.3}:saturation={:.3}", br, ct, sat));
+        }
+        if opts.force_bt709 {
+            filters.push("colorspace=all=bt709:iall=bt601-6-625:fast=1".to_string());
+        }
+
+        // 8. FPS control (Source vs Peak Framerate vs CFR)
         if let Some(max_fps) = opts.max_fps {
-            if max_fps >= 12 && max_fps <= 120 {
-                filters.push(format!("fps={}", max_fps));
+            if (12..=120).contains(&max_fps) {
+                let fps_mode = opts.fps_mode.as_deref().unwrap_or("peak");
+                let src = if source_fps > 1.0 { source_fps } else { 60.0 };
+                match fps_mode {
+                    "source" => {}
+                    "peak" => {
+                        if src > (max_fps as f64) + 0.5 {
+                            filters.push(format!("fps={}", max_fps));
+                        }
+                    }
+                    _ => {
+                        // "cfr"
+                        filters.push(format!("fps={}", max_fps));
+                    }
+                }
             }
         }
+
+        // 9. Subtitle Burn-in (.srt / .ass)
+        if opts.subtitle_mode.as_deref() == Some("burn") {
+            if let Some(ref sub_p) = opts.subtitle_path {
+                let trimmed = sub_p.trim();
+                if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
+                    let escaped = Self::escape_ffmpeg_filter_path(trimmed);
+                    if trimmed.to_lowercase().ends_with(".ass") || trimmed.to_lowercase().ends_with(".ssa") {
+                        filters.push(format!("ass='{}'", escaped));
+                    } else {
+                        filters.push(format!("subtitles='{}'", escaped));
+                    }
+                }
+            }
+        }
+
         if filters.is_empty() {
             None
         } else {
@@ -2877,19 +3130,88 @@ impl FfmpegEngine {
                 args.push(format!("loudnorm=I={:.1}:TP=-1.5:LRA=11", lufs));
             }
         }
+        let ch = match opts.audio_channels.as_deref().unwrap_or("original") {
+            "stereo" => Some("2"),
+            "mono" => Some("1"),
+            _ => None,
+        };
+        let needs_reencode = !args.is_empty() || ch.is_some();
+
         if is_webm {
-            args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), "96k".into()]);
+            if let Some(c) = ch {
+                args.extend(["-ac".into(), c.into()]);
+            }
+            let opus_b = match mode {
+                "opus_128" => "128k",
+                "opus_64" => "64k",
+                _ => "96k",
+            };
+            args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), opus_b.into()]);
             return args;
         }
+
         match mode {
-            "copy" if args.is_empty() => args.extend(["-c:a".into(), "copy".into()]),
+            "copy" if !needs_reencode => {
+                args.extend(["-c:a".into(), "copy".into()]);
+                return args;
+            }
             "copy" | "aac_192" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]),
+            "aac_320" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "320k".into()]),
+            "aac_256" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "256k".into()]),
             "aac_128" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]),
             "aac_96" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "96k".into()]),
+            "opus_128" => args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), "128k".into()]),
             "opus_96" => args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), "96k".into()]),
+            "opus_64" => args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), "64k".into()]),
+            "ac3_384" => args.extend(["-c:a".into(), "ac3".into(), "-b:a".into(), "384k".into()]),
+            "flac" => args.extend(["-c:a".into(), "flac".into()]),
             _ => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), format!("{}k", fallback_aac_kbps)]),
         }
+        if let Some(c) = ch {
+            args.extend(["-ac".into(), c.into()]);
+        }
         args
+    }
+
+    fn estimate_audio_kbps_for_target(opts: &CompressAdvancedOptions, total_kbps: f64) -> f64 {
+        match opts.audio_mode.as_deref().unwrap_or("aac_auto") {
+            "none" => 0.0,
+            "copy" => 128.0,
+            "aac_320" => 320.0,
+            "aac_256" => 256.0,
+            "aac_192" => 192.0,
+            "aac_128" | "opus_128" => 128.0,
+            "aac_96" | "opus_96" => 96.0,
+            "opus_64" => 64.0,
+            "ac3_384" => 384.0,
+            "flac" => 700.0,
+            _ => {
+                if total_kbps > 500.0 {
+                    128.0
+                } else if total_kbps > 220.0 {
+                    96.0
+                } else {
+                    64.0
+                }
+            }
+        }
+    }
+
+    fn resolve_unique_output_path(desired: &str) -> String {
+        let p = std::path::Path::new(desired);
+        if !p.exists() {
+            return desired.to_string();
+        }
+        let parent = p.parent().unwrap_or_else(|| std::path::Path::new(""));
+        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+        for i in 1..1000 {
+            let candidate = parent.join(format!("{} ({}).{}", stem, i, ext));
+            if !candidate.exists() {
+                return candidate.to_string_lossy().to_string();
+            }
+        }
+        desired.to_string()
     }
 
     fn parse_ffmpeg_speed(trimmed: &str) -> Option<f64> {
@@ -2897,6 +3219,112 @@ impl FfmpegEngine {
             .strip_prefix("speed=")
             .and_then(|s| s.trim().trim_end_matches('x').parse::<f64>().ok())
             .filter(|v| v.is_finite() && *v > 0.0)
+    }
+
+    fn build_vbr_video_args(
+        enc: &str,
+        codec: &str,
+        video_kbps: u32,
+        speed_preset: &str,
+        use_10bit: bool,
+        encoder_tune: Option<&str>,
+    ) -> Vec<String> {
+        let maxrate_kbps = ((video_kbps as f64) * 1.25).round() as u32;
+        let bufsize_kbps = (video_kbps * 2).max(500);
+        let nv_preset = match speed_preset {
+            "ultrafast" => "p2",
+            "fast" => "p4",
+            "slow" | "veryslow" => "p6",
+            _ => "p5",
+        };
+        let sw_preset = match speed_preset {
+            "ultrafast" | "fast" | "medium" | "slow" => speed_preset,
+            "veryslow" => "slow",
+            _ => "medium",
+        };
+        let svt_preset = match speed_preset {
+            "ultrafast" => "10",
+            "fast" => "8",
+            "slow" | "veryslow" => "5",
+            _ => "6",
+        };
+        let amf_quality = match speed_preset {
+            "ultrafast" | "fast" => "speed",
+            "slow" | "veryslow" => "quality",
+            _ => "balanced",
+        };
+        let use_hevc = codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265");
+
+        let mut args = vec!["-c:v".into(), enc.to_string()];
+        if enc.ends_with("_nvenc") {
+            args.extend([
+                "-preset".into(), nv_preset.into(),
+                "-rc".into(), "vbr".into(),
+                "-multipass".into(), "qres".into(),
+                "-rc-lookahead".into(), "32".into(),
+                "-b:v".into(), format!("{}k", video_kbps),
+                "-maxrate".into(), format!("{}k", maxrate_kbps),
+                "-bufsize".into(), format!("{}k", bufsize_kbps),
+                "-spatial-aq".into(), "1".into(),
+            ]);
+            if use_hevc && use_10bit {
+                args.extend(["-profile:v".into(), "main10".into()]);
+            }
+        } else if enc.ends_with("_qsv") {
+            args.extend([
+                "-preset".into(), sw_preset.into(),
+                "-b:v".into(), format!("{}k", video_kbps),
+                "-maxrate".into(), format!("{}k", maxrate_kbps),
+                "-bufsize".into(), format!("{}k", bufsize_kbps),
+            ]);
+            if use_hevc && use_10bit {
+                args.extend(["-profile:v".into(), "main10".into()]);
+            }
+        } else if enc.ends_with("_amf") {
+            args.extend([
+                "-quality".into(), amf_quality.into(),
+                "-rc".into(), "vbr_peak".into(),
+                "-b:v".into(), format!("{}k", video_kbps),
+                "-maxrate".into(), format!("{}k", maxrate_kbps),
+                "-bufsize".into(), format!("{}k", bufsize_kbps),
+            ]);
+            if use_hevc && use_10bit {
+                args.extend(["-profile:v".into(), "main10".into()]);
+            }
+        } else if enc == "libsvtav1" {
+            args.extend([
+                "-preset".into(), svt_preset.into(),
+                "-b:v".into(), format!("{}k", video_kbps),
+                "-maxrate".into(), format!("{}k", maxrate_kbps),
+                "-bufsize".into(), format!("{}k", bufsize_kbps),
+                "-svtav1-params".into(), "rc=1".into(),
+            ]);
+        } else if enc == "libaom-av1" {
+            args.extend([
+                "-b:v".into(), format!("{}k", video_kbps),
+                "-maxrate".into(), format!("{}k", maxrate_kbps),
+                "-bufsize".into(), format!("{}k", bufsize_kbps),
+                "-cpu-used".into(), "6".into(),
+                "-row-mt".into(), "1".into(),
+            ]);
+        } else {
+            args.extend([
+                "-b:v".into(), format!("{}k", video_kbps),
+                "-maxrate".into(), format!("{}k", maxrate_kbps),
+                "-bufsize".into(), format!("{}k", bufsize_kbps),
+            ]);
+        }
+        if use_hevc {
+            args.extend(["-tag:v".into(), "hvc1".into()]);
+        }
+        if let Some(tune) = encoder_tune {
+            if (enc == "libx264" && matches!(tune, "film" | "animation" | "grain" | "stillimage" | "fastdecode" | "zerolatency"))
+                || (enc == "libx265" && matches!(tune, "grain" | "fastdecode" | "zerolatency" | "animation"))
+            {
+                args.extend(["-tune".into(), tune.into()]);
+            }
+        }
+        args
     }
 
     /// Compresses a video using either CRF/CQ or 2-pass target MB with HandBrake-style controls.
@@ -2914,10 +3342,16 @@ impl FfmpegEngine {
     ) -> Result<CompressVideoResult> {
         let opts = options.unwrap_or_default();
         let speed_preset = opts.encoder_preset.as_deref().unwrap_or("medium");
+        let encoder_mode = opts.encoder_mode.as_deref().unwrap_or("auto");
+        let encoder_tune = opts.encoder_tune.as_deref().filter(|t| *t != "none" && !t.is_empty());
+        let use_hevc = codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265");
+        let use_av1 = codec.eq_ignore_ascii_case("av1");
+        let use_10bit = opts.bit_depth.as_deref() == Some("10bit") && (use_hevc || use_av1);
+        let pix_fmt = if use_10bit { "yuv420p10le" } else { "yuv420p" };
+
         let container = opts.container.as_deref().unwrap_or("mp4").to_lowercase();
         let is_mp4 = container == "mp4";
         let is_webm = container == "webm";
-        let vf_opt = Self::build_compress_vf(&opts);
         let trim_start = opts.trim_start.filter(|t| *t > 0.05);
         let trim_end = opts.trim_end.filter(|t| *t > 0.1);
         let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -2943,6 +3377,9 @@ impl FfmpegEngine {
             return Err(anyhow!("El archivo de origen no existe o está vacío"));
         }
 
+        let unique_out_path = Self::resolve_unique_output_path(output_path);
+        let output_path = unique_out_path.as_str();
+
         if let Some(parent) = std::path::Path::new(output_path).parent() {
             if !parent.as_os_str().is_empty() {
                 if let Err(e) = tokio::fs::create_dir_all(parent).await {
@@ -2953,6 +3390,8 @@ impl FfmpegEngine {
         }
 
         let meta = self.get_video_metadata(&resolved).await.ok();
+        let source_fps = meta.as_ref().map(|m| m.fps).unwrap_or(60.0);
+        let vf_opt = Self::build_compress_vf_with_fps(&opts, source_fps);
         let raw_duration = meta.as_ref().map(|m| m.duration_seconds).unwrap_or(0.0).max(1.0);
         let duration = match (trim_start, trim_end) {
             (Some(s), Some(e)) if e > s => (e - s).max(1.0),
@@ -2962,6 +3401,21 @@ impl FfmpegEngine {
         };
 
         let is_target_mb = mode == "target_mb" && target_mb.unwrap_or(0.0) > 0.5;
+        let allow_faststart = is_mp4
+            && if is_target_mb {
+                target_mb.unwrap_or(0.0) <= 4096.0
+            } else {
+                original_bytes <= 4 * 1024 * 1024 * 1024
+            };
+        let embed_sub_path = if opts.subtitle_mode.as_deref() == Some("embed") && !is_webm {
+            opts.subtitle_path
+                .as_deref()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && std::path::Path::new(s).exists())
+                .map(|s| s.to_string())
+        } else {
+            None
+        };
         let encoder_used: String;
 
         let apply_input_trim = |c: &mut Command| {
@@ -2990,73 +3444,24 @@ impl FfmpegEngine {
         if is_target_mb {
             let mb = target_mb.unwrap_or(24.0).clamp(1.0, 40000.0);
             let total_kbps = (mb * 8192.0 * 0.92) / duration;
-            let audio_kbps = if total_kbps > 500.0 { 128.0 } else if total_kbps > 220.0 { 96.0 } else { 64.0 };
+            let audio_kbps = Self::estimate_audio_kbps_for_target(&opts, total_kbps);
             let video_kbps = (total_kbps - audio_kbps).max(120.0).round() as u32;
-            let use_hevc = codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265");
-            let use_av1 = codec.eq_ignore_ascii_case("av1");
-            let (hw_enc, _) = self.detect_video_encoder_with_preset(codec, crf, speed_preset).await;
+            let (hw_enc, _) = self
+                .detect_video_encoder_pro(codec, crf, speed_preset, encoder_mode, encoder_tune, use_10bit)
+                .await;
             let is_hw = hw_enc.ends_with("_nvenc") || hw_enc.ends_with("_qsv") || hw_enc.ends_with("_amf");
 
             if is_hw || use_av1 {
-                encoder_used = format!("{} (VBR)", hw_enc);
-                let maxrate_kbps = ((video_kbps as f64) * 1.25).round() as u32;
-                let bufsize_kbps = (video_kbps * 2).max(500);
-                let nv_preset = match speed_preset {
-                    "ultrafast" => "p2",
-                    "fast" => "p4",
-                    "slow" => "p6",
-                    _ => "p5",
-                };
-                let sw_preset = match speed_preset {
-                    "ultrafast" | "fast" | "medium" | "slow" => speed_preset,
-                    _ => "medium",
-                };
-                let amf_quality = match speed_preset {
-                    "ultrafast" | "fast" => "speed",
-                    "slow" => "quality",
-                    _ => "balanced",
-                };
-                let mut cmd = self.create_command();
+                encoder_used = format!("{} (VBR{})", hw_enc, if use_10bit { " 10-bit" } else { "" });
+                let mut cmd = self.create_command_with_priority(opts.low_priority);
                 cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "0"]);
                 apply_input_trim(&mut cmd);
-                cmd.args(["-i", &resolved, "-c:v", &hw_enc]);
-                if hw_enc.ends_with("_nvenc") {
-                    cmd.args([
-                        "-preset", nv_preset,
-                        "-rc", "vbr",
-                        "-multipass", "qres",
-                        "-b:v", &format!("{}k", video_kbps),
-                        "-maxrate", &format!("{}k", maxrate_kbps),
-                        "-bufsize", &format!("{}k", bufsize_kbps),
-                        "-spatial-aq", "1",
-                    ]);
-                } else if hw_enc.ends_with("_qsv") {
-                    cmd.args([
-                        "-preset", sw_preset,
-                        "-b:v", &format!("{}k", video_kbps),
-                        "-maxrate", &format!("{}k", maxrate_kbps),
-                        "-bufsize", &format!("{}k", bufsize_kbps),
-                    ]);
-                } else if hw_enc.ends_with("_amf") {
-                    cmd.args([
-                        "-quality", amf_quality,
-                        "-rc", "vbr_peak",
-                        "-b:v", &format!("{}k", video_kbps),
-                        "-maxrate", &format!("{}k", maxrate_kbps),
-                        "-bufsize", &format!("{}k", bufsize_kbps),
-                    ]);
-                } else {
-                    cmd.args([
-                        "-b:v", &format!("{}k", video_kbps),
-                        "-maxrate", &format!("{}k", maxrate_kbps),
-                        "-bufsize", &format!("{}k", bufsize_kbps),
-                    ]);
+                cmd.args(["-i", &resolved]);
+                if let Some(ref sub_p) = embed_sub_path {
+                    cmd.args(["-i", sub_p]);
                 }
-                if hw_enc == "libaom-av1" {
-                    cmd.args(["-cpu-used", "6", "-row-mt", "1"]);
-                }
-                if use_hevc {
-                    cmd.args(["-tag:v", "hvc1"]);
+                for a in Self::build_vbr_video_args(&hw_enc, codec, video_kbps, speed_preset, use_10bit, encoder_tune) {
+                    cmd.arg(a);
                 }
                 if let Some(ref vf) = vf_opt {
                     cmd.args(["-vf", vf]);
@@ -3064,11 +3469,18 @@ impl FfmpegEngine {
                 if opts.strip_metadata {
                     cmd.args(["-map_metadata", "-1"]);
                 }
-                cmd.args(["-pix_fmt", "yuv420p"]);
+                if !opts.keep_chapters {
+                    cmd.args(["-map_chapters", "-1"]);
+                }
+                cmd.args(["-pix_fmt", pix_fmt]);
                 for a in Self::build_compress_audio_args(&opts, audio_kbps as u32, is_webm) {
                     cmd.arg(a);
                 }
-                if is_mp4 {
+                if embed_sub_path.is_some() {
+                    cmd.args(["-map", "0:v:0", "-map", "0:a?", "-map", "1:0"]);
+                    cmd.args(["-c:s", if is_mp4 { "mov_text" } else { "srt" }]);
+                }
+                if allow_faststart {
                     cmd.args(["-movflags", "+faststart"]);
                 }
                 cmd.args(["-progress", "pipe:1", output_path])
@@ -3159,7 +3571,7 @@ impl FfmpegEngine {
                 };
 
                 // Pass 1 (honors trim, vf filters, and preset)
-                let mut p1 = self.create_command();
+                let mut p1 = self.create_command_with_priority(opts.low_priority);
                 p1.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "0"]);
                 apply_input_trim(&mut p1);
                 p1.args(["-i", &resolved]);
@@ -3170,6 +3582,9 @@ impl FfmpegEngine {
                         "-b:v", &format!("{}k", video_kbps),
                         "-x265-params", &format!("pass=1:stats={}:no-info=1", stats_path.replace('\\', "/").replace(':', "\\:")),
                     ]);
+                    if use_10bit {
+                        p1.args(["-profile:v", "main10"]);
+                    }
                 } else {
                     p1.args([
                         "-c:v", "libx264", "-preset", sw_preset,
@@ -3177,10 +3592,17 @@ impl FfmpegEngine {
                         "-pass", "1", "-passlogfile", &pass_log_str,
                     ]);
                 }
+                if let Some(tune) = encoder_tune {
+                    if (!use_hevc && matches!(tune, "film" | "animation" | "grain" | "stillimage" | "fastdecode" | "zerolatency"))
+                        || (use_hevc && matches!(tune, "grain" | "fastdecode" | "zerolatency" | "animation"))
+                    {
+                        p1.args(["-tune", tune]);
+                    }
+                }
                 if let Some(ref vf) = vf_opt {
                     p1.args(["-vf", vf]);
                 }
-                p1.args(["-pix_fmt", "yuv420p", "-an", "-f", "mp4", "-progress", "pipe:1"]);
+                p1.args(["-pix_fmt", pix_fmt, "-an", "-f", "mp4", "-progress", "pipe:1"]);
                 #[cfg(windows)]
                 p1.arg("NUL");
                 #[cfg(not(windows))]
@@ -3257,10 +3679,13 @@ impl FfmpegEngine {
                 }
 
                 // Pass 2 (honors trim, vf filters, audio options, metadata, and preset)
-                let mut p2 = self.create_command();
+                let mut p2 = self.create_command_with_priority(opts.low_priority);
                 p2.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "0"]);
                 apply_input_trim(&mut p2);
                 p2.args(["-i", &resolved]);
+                if let Some(ref sub_p) = embed_sub_path {
+                    p2.args(["-i", sub_p]);
+                }
                 if use_hevc {
                     let stats_path = format!("{}_x265.log", pass_log_str);
                     p2.args([
@@ -3269,6 +3694,9 @@ impl FfmpegEngine {
                         "-x265-params", &format!("pass=2:stats={}:no-info=1", stats_path.replace('\\', "/").replace(':', "\\:")),
                         "-tag:v", "hvc1",
                     ]);
+                    if use_10bit {
+                        p2.args(["-profile:v", "main10"]);
+                    }
                 } else {
                     p2.args([
                         "-c:v", "libx264", "-preset", sw_preset,
@@ -3276,17 +3704,31 @@ impl FfmpegEngine {
                         "-pass", "2", "-passlogfile", &pass_log_str,
                     ]);
                 }
+                if let Some(tune) = encoder_tune {
+                    if (!use_hevc && matches!(tune, "film" | "animation" | "grain" | "stillimage" | "fastdecode" | "zerolatency"))
+                        || (use_hevc && matches!(tune, "grain" | "fastdecode" | "zerolatency" | "animation"))
+                    {
+                        p2.args(["-tune", tune]);
+                    }
+                }
                 if let Some(ref vf) = vf_opt {
                     p2.args(["-vf", vf]);
                 }
                 if opts.strip_metadata {
                     p2.args(["-map_metadata", "-1"]);
                 }
-                p2.args(["-pix_fmt", "yuv420p"]);
+                if !opts.keep_chapters {
+                    p2.args(["-map_chapters", "-1"]);
+                }
+                p2.args(["-pix_fmt", pix_fmt]);
                 for a in Self::build_compress_audio_args(&opts, audio_kbps as u32, is_webm) {
                     p2.arg(a);
                 }
-                if is_mp4 {
+                if embed_sub_path.is_some() {
+                    p2.args(["-map", "0:v:0", "-map", "0:a?", "-map", "1:0"]);
+                    p2.args(["-c:s", if is_mp4 { "mov_text" } else { "srt" }]);
+                }
+                if allow_faststart {
                     p2.args(["-movflags", "+faststart"]);
                 }
                 p2.args(["-progress", "pipe:1", output_path]);
@@ -3369,18 +3811,27 @@ impl FfmpegEngine {
                 }
             }
         } else {
-            let (enc_name, enc_args) = self.detect_video_encoder_with_preset(codec, crf, speed_preset).await;
-            encoder_used = enc_name;
+            let (enc_name, enc_args) = self
+                .detect_video_encoder_pro(codec, crf, speed_preset, encoder_mode, encoder_tune, use_10bit)
+                .await;
+            encoder_used = if use_10bit {
+                format!("{} (10-bit)", enc_name)
+            } else {
+                enc_name
+            };
 
             if cancel_flag.load(Ordering::SeqCst) {
                 self.active_compress_jobs.lock().remove(job_id);
                 return Err(anyhow!("Compresión cancelada por el usuario"));
             }
 
-            let mut cmd = self.create_command();
+            let mut cmd = self.create_command_with_priority(opts.low_priority);
             cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
             apply_input_trim(&mut cmd);
             cmd.args(["-i", &resolved]);
+            if let Some(ref sub_p) = embed_sub_path {
+                cmd.args(["-i", sub_p]);
+            }
             for arg in enc_args {
                 cmd.arg(arg);
             }
@@ -3390,11 +3841,18 @@ impl FfmpegEngine {
             if opts.strip_metadata {
                 cmd.args(["-map_metadata", "-1"]);
             }
-            cmd.args(["-pix_fmt", "yuv420p"]);
+            if !opts.keep_chapters {
+                cmd.args(["-map_chapters", "-1"]);
+            }
+            cmd.args(["-pix_fmt", pix_fmt]);
             for a in Self::build_compress_audio_args(&opts, 192, is_webm) {
                 cmd.arg(a);
             }
-            if is_mp4 {
+            if embed_sub_path.is_some() {
+                cmd.args(["-map", "0:v:0", "-map", "0:a?", "-map", "1:0"]);
+                cmd.args(["-c:s", if is_mp4 { "mov_text" } else { "srt" }]);
+            }
+            if allow_faststart {
                 cmd.args(["-movflags", "+faststart"]);
             }
             cmd.args(["-progress", "pipe:1", output_path])
@@ -3539,7 +3997,8 @@ impl FfmpegEngine {
         })
     }
 
-    /// Encodes a fast 5-second preview clip with the chosen compression settings to estimate final quality and size.
+    /// Encodes a fast 5-second preview clip with the chosen compression settings to estimate final quality and size,
+    /// plus an untouched 5-second original clip for A/B comparison.
     pub async fn preview_compress_sample(
         &self,
         input_path: &str,
@@ -3551,23 +4010,55 @@ impl FfmpegEngine {
     ) -> Result<CompressPreviewResult> {
         let opts = options.unwrap_or_default();
         let speed_preset = opts.encoder_preset.as_deref().unwrap_or("medium");
+        let encoder_mode = opts.encoder_mode.as_deref().unwrap_or("auto");
+        let encoder_tune = opts.encoder_tune.as_deref().filter(|t| *t != "none" && !t.is_empty());
+        let use_hevc = codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265");
+        let use_av1 = codec.eq_ignore_ascii_case("av1");
+        let use_10bit = opts.bit_depth.as_deref() == Some("10bit") && (use_hevc || use_av1);
+        let pix_fmt = if use_10bit { "yuv420p10le" } else { "yuv420p" };
         let container = opts.container.as_deref().unwrap_or("mp4").to_lowercase();
         let is_webm = container == "webm";
         let resolved = self.resolve_video_path(input_path);
         let meta = self.get_video_metadata(&resolved).await?;
         let total_dur = meta.duration_seconds.max(1.0);
+        let default_start = if total_dur > 15.0 { total_dur * 0.2 } else { 0.0 };
         let start_sec = opts
-            .trim_start
-            .filter(|t| *t >= 0.0)
-            .unwrap_or_else(|| if total_dur > 15.0 { total_dur * 0.2 } else { 0.0 });
+            .preview_start_sec
+            .or(opts.trim_start)
+            .filter(|t| *t >= 0.0 && *t < total_dur)
+            .unwrap_or(default_start);
         let sample_dur = (total_dur - start_sec).clamp(1.0, 5.0);
 
+        let ts = chrono::Utc::now().timestamp_millis();
         let ext = if is_webm { "webm" } else if container == "mkv" { "mkv" } else { "mp4" };
         let sample_path = std::env::temp_dir()
-            .join(format!("twikhub_preview_{}_{}.{}", std::process::id(), chrono::Utc::now().timestamp_millis(), ext));
+            .join(format!("twikhub_preview_{}_{}.{}", std::process::id(), ts, ext));
         let sample_path_str = sample_path.to_string_lossy().to_string();
 
-        let (enc_name, enc_args) = self.detect_video_encoder_with_preset(codec, crf, speed_preset).await;
+        let orig_sample_path = std::env::temp_dir()
+            .join(format!("twikhub_preview_orig_{}_{}.mp4", std::process::id(), ts));
+        let orig_sample_path_str = orig_sample_path.to_string_lossy().to_string();
+
+        // Extract fast untouched original 5s clip for A/B comparison
+        let mut orig_cmd = self.create_command();
+        orig_cmd.args([
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-ss", &format!("{:.3}", start_sec),
+            "-t", &format!("{:.3}", sample_dur),
+            "-i", &resolved,
+            "-c", "copy",
+            &orig_sample_path_str,
+        ]);
+        let orig_ok = orig_cmd.output().await.map(|o| o.status.success()).unwrap_or(false);
+        let original_sample_bytes = if orig_ok {
+            tokio::fs::metadata(&orig_sample_path).await.map(|m| m.len()).unwrap_or(0)
+        } else {
+            0
+        };
+
+        let (enc_name, enc_args) = self
+            .detect_video_encoder_pro(codec, crf, speed_preset, encoder_mode, encoder_tune, use_10bit)
+            .await;
         let mut cmd = self.create_command();
         cmd.args([
             "-y", "-hide_banner", "-loglevel", "error",
@@ -3580,14 +4071,10 @@ impl FfmpegEngine {
         if is_target_mb {
             let mb = target_mb.unwrap_or(24.0).clamp(1.0, 40000.0);
             let total_kbps = (mb * 8192.0 * 0.92) / total_dur;
-            let audio_kbps = if total_kbps > 500.0 { 128.0 } else if total_kbps > 220.0 { 96.0 } else { 64.0 };
+            let audio_kbps = Self::estimate_audio_kbps_for_target(&opts, total_kbps);
             let video_kbps = (total_kbps - audio_kbps).max(120.0).round() as u32;
-            cmd.args(["-c:v", &enc_name, "-b:v", &format!("{}k", video_kbps)]);
-            if enc_name == "libaom-av1" {
-                cmd.args(["-cpu-used", "6", "-row-mt", "1"]);
-            }
-            if codec.eq_ignore_ascii_case("hevc") || codec.eq_ignore_ascii_case("h265") {
-                cmd.args(["-tag:v", "hvc1"]);
+            for a in Self::build_vbr_video_args(&enc_name, codec, video_kbps, speed_preset, use_10bit, encoder_tune) {
+                cmd.arg(a);
             }
             for a in Self::build_compress_audio_args(&opts, audio_kbps as u32, is_webm) {
                 cmd.arg(a);
@@ -3601,18 +4088,19 @@ impl FfmpegEngine {
             }
         }
 
-        if let Some(vf) = Self::build_compress_vf(&opts) {
+        if let Some(vf) = Self::build_compress_vf_with_fps(&opts, meta.fps) {
             cmd.args(["-vf", &vf]);
         }
         if opts.strip_metadata {
             cmd.args(["-map_metadata", "-1"]);
         }
-        cmd.args(["-pix_fmt", "yuv420p", &sample_path_str]);
+        cmd.args(["-pix_fmt", pix_fmt, &sample_path_str]);
 
         let output = cmd.output().await?;
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
             let _ = tokio::fs::remove_file(&sample_path).await;
+            let _ = tokio::fs::remove_file(&orig_sample_path).await;
             return Err(anyhow!("Error al generar vista previa: {}", err.trim()));
         }
 
@@ -3630,7 +4118,9 @@ impl FfmpegEngine {
             sample_bytes,
             sample_duration: sample_dur,
             estimated_total_bytes,
-            encoder_used: enc_name,
+            encoder_used: if use_10bit { format!("{} (10-bit)", enc_name) } else { enc_name },
+            original_sample_path: if orig_ok { orig_sample_path_str } else { String::new() },
+            original_sample_bytes,
         })
     }
 

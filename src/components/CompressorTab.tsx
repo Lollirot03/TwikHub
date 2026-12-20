@@ -39,6 +39,20 @@ export interface CompressCustomPreset {
   request: CustomCompressRequest;
 }
 
+export type QuickPresetId =
+  | "telegram_2gb"
+  | "discord_10mb"
+  | "discord_25mb"
+  | "whatsapp_16mb"
+  | "master_hevc_10bit"
+  | "web_1080p30"
+  | "av1_10bit"
+  | "hevc"
+  | "h264"
+  | "av1";
+
+export type CompressOutputNameTemplate = "codec" | "compressed" | "clean";
+
 interface CompressorTabProps {
   jobs: CompressQueueJob[];
   isRunning: boolean;
@@ -46,12 +60,15 @@ interface CompressorTabProps {
   pauseAfterCurrent: boolean;
   outputDir: string;
   onCompleteAction: "none" | "notify" | "sleep";
+  lowPriority: boolean;
+  outputNameTemplate: CompressOutputNameTemplate;
   defaultCodec: "h264" | "hevc";
   customPresets: CompressCustomPreset[];
   onAddFiles: () => void;
   onAddPaths: (paths: string[]) => void;
   onConfigureJob: (job: CompressQueueJob) => void;
-  onQuickPresetChange: (jobId: string, preset: "h264" | "hevc" | "av1" | "discord_25mb" | "telegram_2gb") => void;
+  onQuickPresetChange: (jobId: string, preset: QuickPresetId) => void;
+  onApplyBuiltInPresetToAll: (preset: QuickPresetId) => void;
   onApplyConfigToAll: (sourceJob: CompressQueueJob) => void;
   onSavePresetFromJob: (job: CompressQueueJob, name: string) => void;
   onApplyCustomPresetToAll: (preset: CompressCustomPreset) => void;
@@ -66,9 +83,21 @@ interface CompressorTabProps {
   onClearFinished: () => void;
   onSetOutputDir: (dir: string) => void;
   onSetOnCompleteAction: (action: "none" | "notify" | "sleep") => void;
+  onSetLowPriority: (low: boolean) => void;
+  onSetOutputNameTemplate: (tpl: CompressOutputNameTemplate) => void;
   onOpenOutputFile: (path: string) => void;
   onShowInFolder: (path: string) => void;
 }
+
+const BUILTIN_PRESETS: { id: QuickPresetId; label: string; title: string }[] = [
+  { id: "telegram_2gb", label: "✈️ Telegram <2GB", title: "HEVC 10-bit • Máxima calidad bajo 2 GB" },
+  { id: "discord_10mb", label: "💬 Discord <10MB", title: "H.264 / HEVC ajustado a 9.5 MB" },
+  { id: "discord_25mb", label: "💬 Discord <25MB", title: "H.264 ajustado a 24 MB" },
+  { id: "whatsapp_16mb", label: "📱 WhatsApp <16MB", title: "H.264 720p ajustado a 15.5 MB" },
+  { id: "master_hevc_10bit", label: "💎 Maestro 10-bit", title: "HEVC 10-bit RF 20 • Calidad de archivo" },
+  { id: "web_1080p30", label: "⚡ Web 1080p30", title: "H.264 RF 22 • Peak 30fps • +faststart" },
+  { id: "av1_10bit", label: "🚀 AV1 10-bit", title: "AV1 10-bit RF 24 • Ultra ahorro" },
+];
 
 export function CompressorTab({
   jobs,
@@ -77,11 +106,14 @@ export function CompressorTab({
   pauseAfterCurrent,
   outputDir,
   onCompleteAction,
+  lowPriority,
+  outputNameTemplate,
   customPresets,
   onAddFiles,
   onAddPaths,
   onConfigureJob,
   onQuickPresetChange,
+  onApplyBuiltInPresetToAll,
   onApplyConfigToAll,
   onSavePresetFromJob,
   onApplyCustomPresetToAll,
@@ -96,6 +128,8 @@ export function CompressorTab({
   onClearFinished,
   onSetOutputDir,
   onSetOnCompleteAction,
+  onSetLowPriority,
+  onSetOutputNameTemplate,
   onOpenOutputFile,
   onShowInFolder,
 }: CompressorTabProps) {
@@ -158,9 +192,9 @@ export function CompressorTab({
         }}
       >
         <div>
-          <h2 style={{ fontSize: "17px", margin: 0 }}>🗜️ Compresor de Vídeo Pro (Cola Secuencial)</h2>
+          <h2 style={{ fontSize: "17px", margin: 0 }}>🎛️ TwikHub Studio Compressor (Cola Pro)</h2>
           <p style={{ margin: "3px 0 0", fontSize: "12px", color: "var(--text-muted)" }}>
-            Configura cada vídeo estilo HandBrake (H.264 / HEVC / AV1), pausa y reanuda cuando quieras, o arrastra carpetas completas.
+            Motor 10-bit HEVC/AV1/H.264, Peak FPS, Crop, Nitidez CAS, Subtítulos y Comparador A/B.
           </p>
         </div>
 
@@ -249,9 +283,9 @@ export function CompressorTab({
         </div>
       </div>
 
-      {/* Queue Settings Card */}
+      {/* Queue Settings & Studio Presets Card */}
       <div className="batch-filter-card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
             📁 Carpeta destino:
           </span>
@@ -259,7 +293,7 @@ export function CompressorTab({
             type="text"
             readOnly
             className="search-input"
-            style={{ flex: 1, minWidth: "220px", padding: "6px 10px", fontSize: "12px", opacity: 0.9 }}
+            style={{ flex: 1, minWidth: "200px", padding: "6px 10px", fontSize: "12px", opacity: 0.9 }}
             value={outputDir || ""}
             placeholder="Misma carpeta de cada vídeo original"
             title={outputDir || "Se guardará junto a cada archivo original"}
@@ -267,13 +301,13 @@ export function CompressorTab({
           <button
             type="button"
             className="btn-thumb-save"
-            style={{ padding: "6px 12px", fontSize: "12px" }}
+            style={{ padding: "6px 11px", fontSize: "12px" }}
             onClick={async () => {
               const picked = await invoke<string | null>("open_folder_dialog");
               if (picked) onSetOutputDir(picked);
             }}
           >
-            📂 Elegir Carpeta...
+            📂 Elegir...
           </button>
           {outputDir && (
             <button
@@ -282,47 +316,86 @@ export function CompressorTab({
               style={{ padding: "6px 10px", fontSize: "12px" }}
               onClick={() => onSetOutputDir("")}
             >
-              ↺ Usar Carpeta Original
+              ↺ Original
             </button>
           )}
 
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", marginLeft: "auto" }}>
-            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Al terminar cola:</span>
-            <select
-              className="platform-select"
-              style={{ padding: "5px 8px", fontSize: "12px" }}
-              value={onCompleteAction}
-              onChange={(e) => onSetOnCompleteAction(e.target.value as any)}
-            >
-              <option value="none">Ninguno</option>
-              <option value="notify">🔔 Notificación Windows</option>
-              <option value="sleep">💤 Suspender PC</option>
-            </select>
-          </div>
+          <select
+            className="platform-select"
+            style={{ padding: "5px 8px", fontSize: "12px" }}
+            value={outputNameTemplate}
+            onChange={(e) => onSetOutputNameTemplate(e.target.value as CompressOutputNameTemplate)}
+            title="Formato de nombre del archivo de salida (nunca sobrescribe archivos existentes)"
+          >
+            <option value="codec">Nombre: vídeo_códec.ext</option>
+            <option value="compressed">Nombre: vídeo_compressed.ext</option>
+            <option value="clean">Nombre: igual (si hay carpeta)</option>
+          </select>
+
+          <select
+            className="platform-select"
+            style={{ padding: "5px 8px", fontSize: "12px" }}
+            value={lowPriority ? "low" : "normal"}
+            onChange={(e) => onSetLowPriority(e.target.value === "low")}
+            title="En prioridad baja puedes jugar o editar sin tirones mientras comprime"
+          >
+            <option value="low">🛡️ Prioridad Baja (No laggea PC)</option>
+            <option value="normal">⚡ Prioridad Normal</option>
+          </select>
+
+          <select
+            className="platform-select"
+            style={{ padding: "5px 8px", fontSize: "12px" }}
+            value={onCompleteAction}
+            onChange={(e) => onSetOnCompleteAction(e.target.value as any)}
+            title="Acción al terminar toda la cola"
+          >
+            <option value="none">Al terminar: Nada</option>
+            <option value="notify">🔔 Notificar</option>
+            <option value="sleep">💤 Suspender PC</option>
+          </select>
         </div>
+
+        {/* Built-in HandBrake-Pro Presets Bar */}
+        {pendingCount > 0 && (
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", paddingTop: "6px", borderTop: "1px solid var(--border-color)" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>⚡ Aplicar a pendientes ({pendingCount}):</span>
+            {BUILTIN_PRESETS.map((bp) => (
+              <button
+                key={bp.id}
+                type="button"
+                className="tool-action-btn"
+                style={{ padding: "3px 8px", fontSize: "11px" }}
+                title={bp.title}
+                onClick={() => onApplyBuiltInPresetToAll(bp.id)}
+              >
+                {bp.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Saved Custom Presets */}
         {customPresets.length > 0 && (
           <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", paddingTop: "4px", borderTop: "1px solid var(--border-color)" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>⭐ Presets guardados (aplicar a pendientes):</span>
+            <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>⭐ Presets guardados:</span>
             {customPresets.map((pr) => (
               <div key={pr.id} style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
                 <button
                   type="button"
                   className="tool-action-btn"
                   style={{ padding: "3px 8px", fontSize: "11px" }}
-                  disabled={pendingCount === 0}
                   onClick={() => onApplyCustomPresetToAll(pr)}
-                  title={`Aplicar "${pr.request.label}" a todos los vídeos pendientes`}
+                  title={`Aplicar "${pr.name}" a todos los vídeos pendientes`}
                 >
                   {pr.name}
                 </button>
                 <button
                   type="button"
                   className="dl-action-btn"
-                  style={{ padding: "2px 5px", fontSize: "10px", color: "#f87171" }}
+                  style={{ padding: "3px 6px", fontSize: "10px", color: "#f87171" }}
                   onClick={() => onDeleteCustomPreset(pr.id)}
-                  title="Eliminar preset"
+                  title="Eliminar preset guardado"
                 >
                   ✕
                 </button>
@@ -330,53 +403,46 @@ export function CompressorTab({
             ))}
           </div>
         )}
-
-        {/* Quick stats bar */}
-        <div style={{ display: "flex", gap: "16px", fontSize: "12px", color: "var(--text-muted)", flexWrap: "wrap" }}>
-          <span>
-            📋 Total en cola: <strong style={{ color: "#fff" }}>{jobs.length}</strong>
-          </span>
-          <span>
-            ⏳ Pendientes: <strong style={{ color: "var(--accent-theme)" }}>{pendingCount}</strong>
-          </span>
-          {isPaused && (
-            <span style={{ color: "#fbbf24", fontWeight: 700 }}>
-              ⏸️ COLA EN PAUSA (proceso congelado)
-            </span>
-          )}
-          {totalSavedBytes > 0 && (
-            <span>
-              💾 Espacio ahorrado: <strong style={{ color: "#4ade80" }}>{formatBytes(totalSavedBytes)}</strong>
-            </span>
-          )}
-        </div>
       </div>
 
-      {/* Drop Zone / Jobs List */}
+      {/* Stats Summary Banner */}
+      {jobs.length > 0 && (
+        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", fontSize: "12px", color: "var(--text-muted)" }}>
+          <span>📋 En cola: <strong style={{ color: "var(--text-main)" }}>{jobs.length}</strong></span>
+          <span>⏳ Pendientes: <strong style={{ color: "#fbbf24" }}>{pendingCount}</strong></span>
+          {totalSavedBytes > 0 && (
+            <span>💾 Espacio ahorrado en sesión: <strong style={{ color: "#4ade80" }}>{formatBytes(totalSavedBytes)}</strong></span>
+          )}
+        </div>
+      )}
+
+      {/* Drag & Drop Zone / Queue List */}
       <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragHover(true);
+        }}
+        onDragLeave={() => setIsDragHover(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragHover(false);
+        }}
         style={{
-          border: isDragHover ? "2px dashed var(--accent-theme)" : "2px dashed transparent",
+          border: isDragHover ? "2px dashed var(--accent-theme)" : "1px solid var(--border-color)",
           borderRadius: "12px",
-          transition: "border-color 0.15s ease",
+          padding: jobs.length === 0 ? "38px 20px" : "10px",
+          background: isDragHover ? "rgba(168, 85, 247, 0.08)" : "var(--bg-card)",
+          transition: "all 0.15s ease",
         }}
       >
         {jobs.length === 0 ? (
-          <div
-            style={{
-              padding: "46px 20px",
-              textAlign: "center",
-              border: "1px dashed var(--border-color)",
-              borderRadius: "12px",
-              background: isDragHover ? "rgba(245, 165, 36, 0.08)" : "rgba(255,255,255,0.02)",
-              color: "var(--text-muted)",
-            }}
-          >
-            <div style={{ fontSize: "34px", marginBottom: "10px" }}>🗜️</div>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#fff", marginBottom: "6px" }}>
-              Arrastra vídeos o carpetas aquí, o agrégalos manualmente
+          <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
+            <div style={{ fontSize: "32px" }}>🎬</div>
+            <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-main)" }}>
+              Arrastra vídeos o carpetas aquí para comprimirlos
             </div>
-            <div style={{ fontSize: "12.5px", maxWidth: "480px", margin: "0 auto 14px" }}>
-              Pulsa <strong>"➕ Agregar Vídeos..."</strong> o <strong>"📁 Agregar Carpeta..."</strong>, o haz clic derecho en cualquier vídeo de <strong>Cola &amp; Descargas</strong> → <strong>"➕ Enviar a Cola de Compresión"</strong>.
+            <div style={{ fontSize: "12px", color: "var(--text-muted)", maxWidth: "490px" }}>
+              Soporta 10-bit HEVC/AV1, ajuste exacto a MB (Telegram &lt;2GB / Discord), filtros CAS, recorte 9:16, subtítulos y comparador A/B de 5s.
             </div>
             <button type="button" className="download-action-btn" style={{ padding: "8px 16px", fontSize: "12.5px" }} onClick={onAddFiles}>
               ➕ Seleccionar Vídeos
@@ -393,64 +459,59 @@ export function CompressorTab({
               return (
                 <div
                   key={job.id}
-                  className="batch-filter-card"
                   style={{
-                    padding: "12px 14px",
+                    padding: "10px 12px",
+                    borderRadius: "9px",
+                    background: "rgba(255,255,255,0.03)",
+                    border: isCompressing
+                      ? "1px solid var(--accent-theme)"
+                      : isJobPaused
+                      ? "1px solid #f59e0b"
+                      : "1px solid rgba(255,255,255,0.07)",
                     display: "flex",
                     flexDirection: "column",
                     gap: "8px",
-                    borderColor: isJobPaused
-                      ? "#f59e0b"
-                      : isCompressing
-                      ? "var(--accent-theme)"
-                      : undefined,
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                        <span style={{ fontSize: "11px", fontWeight: 700, opacity: 0.65 }}>#{idx + 1}</span>
-                        <span
-                          className="selectable-text"
-                          style={{
-                            fontSize: "13.5px",
-                            fontWeight: 700,
-                            color: "var(--text-main)",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            maxWidth: "440px",
-                          }}
-                          title={job.filePath}
-                        >
-                          {job.title}
-                        </span>
+                        <strong style={{ fontSize: "13px", color: "var(--text-main)", wordBreak: "break-word" }}>
+                          {idx + 1}. {job.title}
+                        </strong>
                         <span
                           style={{
-                            fontSize: "11px",
-                            padding: "2px 8px",
+                            fontSize: "10.5px",
+                            padding: "2px 7px",
                             borderRadius: "999px",
-                            background: "var(--bg-secondary)",
-                            color: "var(--text-main)",
-                            border: "1px solid var(--border-color)",
+                            background: job.configured ? "rgba(34, 197, 94, 0.14)" : "rgba(148, 163, 184, 0.14)",
+                            color: job.configured ? "#4ade80" : "#cbd5e1",
                             fontWeight: 600,
                           }}
                         >
                           {job.request.label}
                         </span>
-                        {job.originalBytes ? (
-                          <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                        {job.resolution && (
+                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{job.resolution}</span>
+                        )}
+                        {job.originalBytes && (
+                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
                             {formatBytes(job.originalBytes)}
-                            {job.resolution ? ` · ${job.resolution}` : ""}
-                            {job.durationSeconds ? ` · ${formatSeconds(job.durationSeconds)}` : ""}
                           </span>
-                        ) : null}
+                        )}
                       </div>
+
                       <div
-                        className="selectable-text"
                         style={{
-                          fontSize: "11px",
-                          color: isJobPaused ? "#fbbf24" : "var(--text-muted)",
+                          fontSize: "11.5px",
+                          color:
+                            job.status === "error"
+                              ? "#f87171"
+                              : job.status === "completed"
+                              ? "#4ade80"
+                              : isJobPaused
+                              ? "#fbbf24"
+                              : "var(--text-muted)",
                           marginTop: "3px",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -460,13 +521,17 @@ export function CompressorTab({
                       >
                         {isJobPaused ? "⏸️ En pausa · " : ""}
                         {job.statusText}
-                        {(isCompressing || isJobPaused) && job.speed && job.speed > 0
-                          ? ` • ${job.speed.toFixed(2)}x`
-                          : ""}
+                        {(isCompressing || isJobPaused) && job.speed && job.speed > 0 ? ` • ${job.speed.toFixed(1)}x` : ""}
                         {(isCompressing || isJobPaused) && job.etaSeconds && job.etaSeconds > 0
-                          ? ` • ETA ~${formatSeconds(Math.round(job.etaSeconds))}`
+                          ? ` • ETA ${formatSeconds(job.etaSeconds)}`
                           : ""}
                       </div>
+
+                      {isDone && job.outputPath && (
+                        <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={job.outputPath}>
+                          📄 {job.outputPath}
+                        </div>
+                      )}
                     </div>
 
                     {/* Action Buttons */}
@@ -478,24 +543,22 @@ export function CompressorTab({
                             style={{ padding: "4px 6px", fontSize: "11px" }}
                             value=""
                             onChange={(e) => {
-                              const val = e.target.value as "h264" | "hevc" | "av1" | "discord_25mb" | "telegram_2gb" | "";
+                              const val = e.target.value as QuickPresetId | "";
                               if (val) onQuickPresetChange(job.id, val);
                             }}
                             title="Aplicar perfil rápido sin abrir el analizador"
                           >
                             <option value="">Perfil rápido...</option>
-                            <option value="telegram_2gb">✈️ Telegram (&lt; 2 GB • Máx. calidad)</option>
-                            <option value="av1">🚀 AV1 (Ultra ahorro)</option>
-                            <option value="hevc">📦 H.265 / HEVC</option>
-                            <option value="h264">🗜️ H.264 (Compatible)</option>
-                            <option value="discord_25mb">💬 Discord (&lt; 25 MB)</option>
+                            {BUILTIN_PRESETS.map((bp) => (
+                              <option key={bp.id} value={bp.id}>{bp.label}</option>
+                            ))}
                           </select>
                           <button
                             type="button"
                             className="btn-thumb-save"
                             style={{ padding: "5px 10px", fontSize: "11.5px" }}
                             onClick={() => onConfigureJob(job)}
-                            title="Analizar vídeo y configurar modo HandBrake, códec, resolución, audio y preview"
+                            title="Abrir Studio Compressor (4 pestañas, filtros, subtítulos y comparador A/B)"
                           >
                             ⚙️ Configurar
                           </button>

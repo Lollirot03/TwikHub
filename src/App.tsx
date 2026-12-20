@@ -9,7 +9,13 @@ import { AiSubtitleModal, PRESET_STYLES, SubtitleStyleConfig } from "./component
 import type { BatchPreviewState } from "./components/BatchPreviewModal";
 import { ContextMenu } from "./components/ContextMenu";
 import type { CustomCompressRequest, VideoCompressionAnalysis } from "./components/CompressModal";
-import { CompressCustomPreset, CompressorTab, CompressQueueJob } from "./components/CompressorTab";
+import {
+  CompressCustomPreset,
+  CompressOutputNameTemplate,
+  CompressorTab,
+  CompressQueueJob,
+  QuickPresetId,
+} from "./components/CompressorTab";
 import { CommandPalette, CommandPaletteItem } from "./components/CommandPalette";
 import { FollowingTab } from "./components/FollowingTab";
 import { HomeDashboard } from "./components/HomeDashboard";
@@ -776,6 +782,8 @@ export default function App() {
   const [pauseAfterCurrent, setPauseAfterCurrent] = useState(false);
   const [compressQueueOutputDir, setCompressQueueOutputDir] = useState("");
   const [compressQueueOnComplete, setCompressQueueOnComplete] = useState<"none" | "notify" | "sleep">("notify");
+  const [compressLowPriority, setCompressLowPriority] = useState<boolean>(true);
+  const [compressOutputNameTemplate, setCompressOutputNameTemplate] = useState<CompressOutputNameTemplate>("codec");
   const compressQueueStopRef = useRef(false);
   const compressPauseAfterCurrentRef = useRef(false);
   compressPauseAfterCurrentRef.current = pauseAfterCurrent;
@@ -785,6 +793,84 @@ export default function App() {
   compressQueueOutputDirRef.current = compressQueueOutputDir;
   const compressQueueOnCompleteRef = useRef<"none" | "notify" | "sleep">("notify");
   compressQueueOnCompleteRef.current = compressQueueOnComplete;
+  const compressLowPriorityRef = useRef(true);
+  compressLowPriorityRef.current = compressLowPriority;
+  const compressOutputNameTemplateRef = useRef<CompressOutputNameTemplate>("codec");
+  compressOutputNameTemplateRef.current = compressOutputNameTemplate;
+
+  const buildQuickCompressRequest = useCallback(
+    (preset: QuickPresetId, durationSeconds?: number): CustomCompressRequest => {
+      const baseCrf = configRef.current?.compression_crf ?? 21;
+      switch (preset) {
+        case "telegram_2gb": {
+          const isLong = (durationSeconds || 0) > 10800;
+          return {
+            mode: "target_mb",
+            codec: "hevc",
+            targetMb: 1950,
+            label: isLong ? "Telegram <2GB (720p30 10-bit)" : "Telegram <2GB (HEVC 10-bit)",
+            options: isLong
+              ? { encoder_preset: "medium", bit_depth: "10bit", max_height: 720, max_fps: 30, fps_mode: "peak", audio_mode: "aac_128", container: "mp4" }
+              : { encoder_preset: "medium", bit_depth: "10bit", audio_mode: "aac_192", container: "mp4" },
+          };
+        }
+        case "discord_10mb":
+          return {
+            mode: "target_mb",
+            codec: "hevc",
+            targetMb: 9.5,
+            label: "Discord (< 10 MB • HEVC 10-bit)",
+            options: { encoder_preset: "slow", bit_depth: "10bit", max_height: 720, max_fps: 30, fps_mode: "peak", audio_mode: "aac_96", audio_channels: "stereo", container: "mp4" },
+          };
+        case "discord_25mb":
+          return {
+            mode: "target_mb",
+            codec: "h264",
+            targetMb: 24.0,
+            label: "Discord (< 25 MB • H.264)",
+            options: { encoder_preset: "medium", audio_mode: "aac_128", container: "mp4" },
+          };
+        case "whatsapp_16mb":
+          return {
+            mode: "target_mb",
+            codec: "h264",
+            targetMb: 15.5,
+            label: "WhatsApp (< 16 MB • 720p)",
+            options: { encoder_preset: "medium", max_height: 720, max_fps: 30, fps_mode: "peak", audio_mode: "aac_96", audio_channels: "stereo", container: "mp4" },
+          };
+        case "master_hevc_10bit":
+          return {
+            mode: "quality",
+            codec: "hevc",
+            crf: 20,
+            label: "Maestro HEVC 10-bit (RF 20)",
+            options: { encoder_preset: "slow", bit_depth: "10bit", scale_algorithm: "lanczos", audio_mode: "aac_192", container: "mp4" },
+          };
+        case "web_1080p30":
+          return {
+            mode: "quality",
+            codec: "h264",
+            crf: 22,
+            label: "Web 1080p30 (H.264 RF 22)",
+            options: { encoder_preset: "medium", max_height: 1080, max_fps: 30, fps_mode: "peak", scale_algorithm: "lanczos", audio_mode: "aac_128", container: "mp4" },
+          };
+        case "av1_10bit":
+        case "av1":
+          return {
+            mode: "quality",
+            codec: "av1",
+            crf: 24,
+            label: "AV1 10-bit (Ultra ahorro)",
+            options: { encoder_preset: "medium", bit_depth: "10bit", scale_algorithm: "lanczos", audio_mode: "opus_96", container: "mp4" },
+          };
+        case "hevc":
+          return { mode: "quality", codec: "hevc", crf: baseCrf, label: `HEVC · RF ${baseCrf}` };
+        default:
+          return { mode: "quality", codec: "h264", crf: baseCrf, label: `H.264 · RF ${baseCrf}` };
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     try {
@@ -1078,10 +1164,16 @@ progressPercent: 0,
         const inputPath = nextJob.filePath;
         const req = nextJob.request;
         const ext = req.options?.container || "mp4";
-        const suffix = `_${req.codec}_${req.targetMb ? Math.round(req.targetMb) + "mb" : "opt"}`;
+        const customDir = compressQueueOutputDirRef.current.trim();
+        const nameTpl = compressOutputNameTemplateRef.current;
+        const suffix =
+          nameTpl === "clean" && customDir
+            ? ""
+            : nameTpl === "compressed"
+            ? "_compressed"
+            : `_${req.codec}_${req.targetMb ? Math.round(req.targetMb) + "mb" : "opt"}`;
         const fileNameOnly = inputPath.split(/[\\/]/).pop() || "video.mp4";
         const baseOutName = fileNameOnly.replace(/\.(mp4|ts|mkv|mov|webm|flv|avi|m4v)$/i, `${suffix}.${ext}`);
-        const customDir = compressQueueOutputDirRef.current.trim();
         const sep = inputPath.includes("\\") ? "\\" : "/";
         const outPath = customDir
           ? `${customDir.replace(/[\\/]+$/, "")}${sep}${baseOutName === fileNameOnly ? `${fileNameOnly}${suffix}.${ext}` : baseOutName}`
@@ -1089,6 +1181,10 @@ progressPercent: 0,
               const replaced = inputPath.replace(/\.(mp4|ts|mkv|mov|webm|flv|avi|m4v)$/i, `${suffix}.${ext}`);
               return replaced !== inputPath ? replaced : `${inputPath}${suffix}.${ext}`;
             })();
+        const effectiveOptions = {
+          ...(req.options || {}),
+          low_priority: req.options?.low_priority ?? compressLowPriorityRef.current,
+        };
 
         setCompressQueue((prev) =>
   prev.map((j) =>
@@ -1140,7 +1236,7 @@ progressPercent: 0,
             codec: req.codec,
             crf: req.crf ?? configRef.current?.compression_crf ?? 21,
             targetMb: req.targetMb ?? null,
-            options: req.options ?? null,
+            options: effectiveOptions,
           });
 
           setCompressQueue((prev) =>
@@ -6091,7 +6187,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.6</span>
+                  <span>TwikHub v1.0.7</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -9905,9 +10001,11 @@ pushRecentSearch(raw);
               jobs={compressQueue}
               isRunning={isCompressQueueRunning}
               isPaused={isCompressPaused}
-      pauseAfterCurrent={pauseAfterCurrent}
+              pauseAfterCurrent={pauseAfterCurrent}
               outputDir={compressQueueOutputDir}
               onCompleteAction={compressQueueOnComplete}
+              lowPriority={compressLowPriority}
+              outputNameTemplate={compressOutputNameTemplate}
               defaultCodec={config?.video_codec_preference === "h264" ? "h264" : "hevc"}
               customPresets={compressCustomPresets}
               onAddFiles={handleAddLocalVideosToCompressQueue}
@@ -9918,32 +10016,22 @@ pushRecentSearch(raw);
               }}
               onQuickPresetChange={(jobId, preset) => {
                 setCompressQueue((prev) =>
-                  prev.map((j) => {
-                    if (j.id !== jobId) return j;
-                    let req: CustomCompressRequest;
-                    if (preset === "telegram_2gb") {
-                      const isLong = (j.durationSeconds || 0) > 10800;
-                      req = {
-                        mode: "target_mb",
-                        codec: "hevc",
-                        targetMb: 1950,
-                        label: isLong ? "Telegram <2GB (720p30)" : "Telegram (< 2 GB)",
-                        options: isLong
-                          ? { encoder_preset: "medium", max_height: 720, max_fps: 30, audio_mode: "aac_128", container: "mp4" }
-                          : { encoder_preset: "medium", audio_mode: "aac_192", container: "mp4" },
-                      };
-                    } else if (preset === "discord_25mb") {
-                      req = { mode: "target_mb", codec: "h264", targetMb: 24.0, label: "Discord (< 25 MB)" };
-                    } else if (preset === "av1") {
-                      req = { mode: "quality", codec: "av1", crf: config?.compression_crf ?? 24, label: "AV1 · Ultra ahorro" };
-                    } else if (preset === "hevc") {
-                      req = { mode: "quality", codec: "hevc", crf: config?.compression_crf ?? 21, label: "HEVC · Máx. ahorro" };
-                    } else {
-                      req = { mode: "quality", codec: "h264", crf: config?.compression_crf ?? 21, label: "H.264 · Compatible" };
-                    }
-                    return { ...j, request: req, configured: true };
-                  })
+                  prev.map((j) =>
+                    j.id === jobId
+                      ? { ...j, request: buildQuickCompressRequest(preset, j.durationSeconds), configured: true }
+                      : j
+                  )
                 );
+              }}
+              onApplyBuiltInPresetToAll={(preset) => {
+                setCompressQueue((prev) =>
+                  prev.map((j) =>
+                    j.status === "pending"
+                      ? { ...j, request: buildQuickCompressRequest(preset, j.durationSeconds), configured: true }
+                      : j
+                  )
+                );
+                showToast("Perfil Aplicado", "Se aplicó el perfil seleccionado a todos los vídeos pendientes.", "success");
               }}
               onApplyConfigToAll={(sourceJob) => {
                 setCompressQueue((prev) =>
@@ -10007,6 +10095,8 @@ pushRecentSearch(raw);
               }}
               onSetOutputDir={setCompressQueueOutputDir}
               onSetOnCompleteAction={setCompressQueueOnComplete}
+              onSetLowPriority={setCompressLowPriority}
+              onSetOutputNameTemplate={setCompressOutputNameTemplate}
               onOpenOutputFile={(path) => {
                 invoke("open_media_file", { path }).catch((err) =>
                   showToast("Error", `No se pudo abrir el vídeo: ${err}`, "error")
@@ -12031,7 +12121,7 @@ pushRecentSearch(raw);
                               🔄 Actualizaciones Automáticas (GitHub Releases)
                             </span>
                             <span className="badge-tag">
-                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.6"}
+                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.7"}
                             </span>
                           </div>
                           <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -13495,6 +13585,7 @@ pushRecentSearch(raw);
               : null
           }
           queueEditMode={Boolean(editingCompressJobId)}
+          defaultLowPriority={compressLowPriority}
           onClose={() => {
             setCompressModalItem(null);
             setEditingCompressJobId(null);

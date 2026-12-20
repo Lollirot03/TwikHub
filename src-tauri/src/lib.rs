@@ -2307,6 +2307,19 @@ async fn open_folder_dialog(app_handle: AppHandle) -> Result<Option<String>, Str
 }
 
 #[tauri::command]
+async fn open_subtitle_path_dialog(app_handle: AppHandle) -> Result<Option<String>, String> {
+    let file = rfd::AsyncFileDialog::new()
+        .add_filter("Subtítulos (*.srt, *.ass, *.ssa, *.vtt)", &["srt", "ass", "ssa", "vtt"])
+        .set_title("Seleccionar archivo de subtítulos")
+        .pick_file()
+        .await;
+    if let Some(ref f) = file {
+        let _ = app_handle.asset_protocol_scope().allow_file(f.path());
+    }
+    Ok(file.map(|f| f.path().to_string_lossy().to_string()))
+}
+
+#[tauri::command]
 async fn open_cookie_file_dialog() -> Result<Option<String>, String> {
     let file = rfd::AsyncFileDialog::new()
         .add_filter("Cookies", &["txt"])
@@ -2700,6 +2713,9 @@ async fn preview_compress_sample(
         .await
         .map_err(|e| e.to_string())?;
     let _ = app_handle.asset_protocol_scope().allow_file(&res.sample_path);
+    if !res.original_sample_path.is_empty() {
+        let _ = app_handle.asset_protocol_scope().allow_file(&res.original_sample_path);
+    }
     Ok(res)
 }
 
@@ -3664,6 +3680,7 @@ pub fn run() {
             open_video_file_dialog,
             open_multiple_videos_dialog,
             open_folder_dialog,
+            open_subtitle_path_dialog,
             open_cookie_file_dialog,
             open_script_file_dialog,
             open_image_file_dialog,
