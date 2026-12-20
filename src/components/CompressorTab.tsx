@@ -228,8 +228,8 @@ export function CompressorTab({
 
               <button
                 type="button"
-                className="download-action-btn"
-                style={{ padding: "7px 14px", fontSize: "12.5px", background: "#ef4444", color: "#fff" }}
+                className="download-action-btn danger"
+                style={{ padding: "7px 14px", fontSize: "12.5px" }}
                 onClick={onStopQueue}
               >
                 ⏹ Detener
