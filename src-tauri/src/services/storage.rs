@@ -1,0 +1,358 @@
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+use crate::services::daemon::WatchTarget;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedChannel {
+    pub platform: String, // "twitch" | "kick"
+    pub name: String,
+    pub display_name: String,
+    pub avatar_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryItem {
+    pub id: String,
+    pub title: String,
+    pub file_path: String,
+    pub date: String,
+    pub duration_seconds: u64,
+    pub file_size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    #[serde(default = "default_download_dir")]
+    pub download_dir: String,
+    #[serde(default)]
+    pub vod_download_dir: Option<String>,
+    #[serde(default)]
+    pub clip_download_dir: Option<String>,
+    #[serde(default)]
+    pub stream_download_dir: Option<String>,
+    #[serde(default)]
+    pub chat_download_dir: Option<String>,
+    #[serde(default)]
+    pub web_download_dir: Option<String>,
+    #[serde(default)]
+    pub studio_download_dir: Option<String>,
+    #[serde(default = "default_ad_handling")]
+    pub ad_handling: String, // "skip" | "alternative"
+    #[serde(default = "default_filename_template")]
+    pub filename_template: String,
+    #[serde(default = "default_true")]
+    pub unmute_vods: bool,
+    #[serde(default)]
+    pub twitch_token: Option<String>,
+    #[serde(default)]
+    pub twitch_username: Option<String>,
+    #[serde(default)]
+    pub twitch_avatar: Option<String>,
+    #[serde(default = "default_quality")]
+    pub default_quality: String,
+    #[serde(default)]
+    pub discord_webhook: Option<String>,
+    #[serde(default)]
+    pub saved_channels: Vec<SavedChannel>,
+    #[serde(default)]
+    pub history: Vec<HistoryItem>,
+    #[serde(default = "default_on_queue_complete")]
+    pub on_queue_complete: String,
+    #[serde(default = "default_accent_theme")]
+    pub accent_theme: String,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    #[serde(default)]
+    pub daemon_targets: Vec<WatchTarget>,
+    #[serde(default)]
+    pub post_download_script: Option<String>,
+    #[serde(default)]
+    pub speed_limit_mbps: Option<f64>,
+    #[serde(default = "default_true")]
+    pub win_notifications_enabled: bool,
+    #[serde(default = "default_true")]
+    pub notify_live_streams: bool,
+    #[serde(default = "default_true")]
+    pub notify_daemon_events: bool,
+    #[serde(default = "default_true")]
+    pub notify_download_complete: bool,
+    #[serde(default = "default_true")]
+    pub notify_studio_exports: bool,
+    #[serde(default = "default_true")]
+    pub notify_errors: bool,
+    #[serde(default = "default_true")]
+    pub notify_sound: bool,
+    #[serde(default)]
+    pub studio_presets: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub studio_shortcuts: Option<serde_json::Value>,
+    #[serde(default = "default_output_format")]
+    pub default_output_format: String,
+    #[serde(default)]
+    pub stable_edit_sync: bool,
+    #[serde(default = "default_video_codec")]
+    pub video_codec_preference: String, // "h264" | "hevc"
+    #[serde(default = "default_compression_crf")]
+    pub compression_crf: u32,
+    #[serde(default)]
+    pub auto_compress_downloads: bool,
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String, // "omni_dark" | "midnight" | "light" | "solarized" | "tonho"
+    #[serde(default)]
+    pub clipboard_watcher: bool,
+    #[serde(default)]
+    pub min_free_disk_gb: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AppStats {
+    pub total_downloads: u64,
+    pub total_bytes_downloaded: u64,
+    pub total_clips_exported: u64,
+    pub total_seconds_recorded: u64,
+    pub twitch_downloads: u64,
+    pub kick_downloads: u64,
+    pub web_downloads: u64,
+}
+
+fn default_download_dir() -> String {
+    dirs::video_dir()
+        .or_else(dirs::download_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .to_string_lossy()
+        .to_string()
+}
+fn default_ad_handling() -> String { "skip".to_string() }
+fn default_filename_template() -> String { "[{channel}] {date} - {title} [{resolution}]".to_string() }
+fn default_true() -> bool { true }
+fn default_quality() -> String { "source".to_string() }
+fn default_on_queue_complete() -> String { "none".to_string() }
+fn default_accent_theme() -> String { "amber".to_string() }
+fn default_output_format() -> String { "mp4".to_string() }
+fn default_video_codec() -> String { "h264".to_string() }
+fn default_compression_crf() -> u32 { 21 }
+fn default_theme_mode() -> String { "omni_dark".to_string() }
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        let base = default_download_dir();
+        Self {
+            download_dir: base.clone(),
+            vod_download_dir: Some(base.clone()),
+            clip_download_dir: Some(base.clone()),
+            stream_download_dir: Some(base.clone()),
+            chat_download_dir: Some(base.clone()),
+            web_download_dir: Some(base.clone()),
+            studio_download_dir: Some(base),
+            ad_handling: default_ad_handling(),
+            filename_template: default_filename_template(),
+            unmute_vods: true,
+            twitch_token: None,
+            twitch_username: None,
+            twitch_avatar: None,
+            default_quality: default_quality(),
+            discord_webhook: None,
+            saved_channels: Vec::new(),
+            history: Vec::new(),
+            on_queue_complete: default_on_queue_complete(),
+            accent_theme: default_accent_theme(),
+            sidebar_collapsed: false,
+            daemon_targets: Vec::new(),
+            post_download_script: None,
+            speed_limit_mbps: None,
+            win_notifications_enabled: true,
+            notify_live_streams: true,
+            notify_daemon_events: true,
+            notify_download_complete: true,
+            notify_studio_exports: true,
+            notify_errors: true,
+            notify_sound: true,
+            studio_presets: Vec::new(),
+            studio_shortcuts: None,
+            default_output_format: default_output_format(),
+            stable_edit_sync: false,
+            video_codec_preference: default_video_codec(),
+            compression_crf: default_compression_crf(),
+            auto_compress_downloads: false,
+            close_to_tray: true,
+            theme_mode: default_theme_mode(),
+            clipboard_watcher: false,
+            min_free_disk_gb: None,
+        }
+    }
+}
+
+pub struct StorageManager {
+    config_path: PathBuf,
+    stats_path: PathBuf,
+    config_lock: parking_lot::Mutex<()>,
+    stats_lock: parking_lot::Mutex<()>,
+}
+
+impl StorageManager {
+    pub fn new() -> Self {
+        let app_dir = dirs::config_dir()
+            .or_else(dirs::data_local_dir)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("TwikHub");
+
+        let _ = fs::create_dir_all(&app_dir);
+        let config_path = app_dir.join("config.json");
+        let stats_path = app_dir.join("download_stats.json");
+
+        Self {
+            config_path,
+            stats_path,
+            config_lock: parking_lot::Mutex::new(()),
+            stats_lock: parking_lot::Mutex::new(()),
+        }
+    }
+
+    fn write_atomic(path: &PathBuf, data: &str) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let tmp_path = path.with_extension("json.tmp");
+        fs::write(&tmp_path, data)?;
+        if let Err(_e) = fs::rename(&tmp_path, path) {
+            // Fallback on Windows if target exists and filesystem refuses atomic rename over open target
+            fs::write(path, data)?;
+            let _ = fs::remove_file(&tmp_path);
+        }
+        Ok(())
+    }
+
+    pub fn load_config(&self) -> AppConfig {
+        let _guard = self.config_lock.lock();
+        self.load_config_unlocked()
+    }
+
+    fn load_config_unlocked(&self) -> AppConfig {
+        if let Ok(data) = fs::read_to_string(&self.config_path) {
+            match serde_json::from_str::<AppConfig>(&data) {
+                Ok(cfg) => return cfg,
+                Err(e) => {
+                    eprintln!("[Storage] Error leyendo config.json ({}): respaldando antes de usar default", e);
+                    let ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    let backup = self.config_path.with_extension(format!("corrupt.{}.json", ts));
+                    let _ = fs::copy(&self.config_path, backup);
+                }
+            }
+        }
+        AppConfig::default()
+    }
+
+    pub fn save_config(&self, config: &AppConfig) -> Result<()> {
+        let _guard = self.config_lock.lock();
+        let data = serde_json::to_string_pretty(config)?;
+        Self::write_atomic(&self.config_path, &data)
+    }
+
+    pub fn update_config<F>(&self, f: F) -> Result<AppConfig>
+    where
+        F: FnOnce(&mut AppConfig),
+    {
+        let _guard = self.config_lock.lock();
+        let mut cfg = self.load_config_unlocked();
+        f(&mut cfg);
+        let data = serde_json::to_string_pretty(&cfg)?;
+        Self::write_atomic(&self.config_path, &data)?;
+        Ok(cfg)
+    }
+
+    pub fn load_stats(&self) -> AppStats {
+        let _guard = self.stats_lock.lock();
+        self.load_stats_unlocked()
+    }
+
+    fn load_stats_unlocked(&self) -> AppStats {
+        if let Ok(data) = fs::read_to_string(&self.stats_path) {
+            if let Ok(stats) = serde_json::from_str::<AppStats>(&data) {
+                return stats;
+            }
+        }
+        AppStats::default()
+    }
+
+    pub fn save_stats(&self, stats: &AppStats) -> Result<()> {
+        let _guard = self.stats_lock.lock();
+        self.save_stats_unlocked(stats)
+    }
+
+    fn save_stats_unlocked(&self, stats: &AppStats) -> Result<()> {
+        let data = serde_json::to_string_pretty(stats)?;
+        Self::write_atomic(&self.stats_path, &data)
+    }
+
+    pub fn record_stat(&self, platform: &str, bytes: u64, is_clip: bool) -> Result<AppStats> {
+        let _guard = self.stats_lock.lock();
+        let mut stats = self.load_stats_unlocked();
+        stats.total_downloads += 1;
+        stats.total_bytes_downloaded += bytes;
+        if is_clip {
+            stats.total_clips_exported += 1;
+        }
+        match platform.to_lowercase().as_str() {
+            "twitch" => stats.twitch_downloads += 1,
+            "kick" => stats.kick_downloads += 1,
+            _ => stats.web_downloads += 1,
+        }
+        self.save_stats_unlocked(&stats)?;
+        Ok(stats)
+    }
+
+    pub fn get_free_disk_bytes(path: &str) -> Option<u64> {
+        #[cfg(target_os = "windows")]
+        {
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetDiskFreeSpaceExW(
+                    lpDirectoryName: *const u16,
+                    lpFreeBytesAvailableToCaller: *mut u64,
+                    lpTotalNumberOfBytes: *mut u64,
+                    lpTotalNumberOfFreeBytes: *mut u64,
+                ) -> i32;
+            }
+            let p = std::path::Path::new(path);
+            let probe_path = if p.exists() {
+                p.to_path_buf()
+            } else {
+                p.parent().filter(|par| par.exists()).map(|par| par.to_path_buf()).unwrap_or_else(|| p.to_path_buf())
+            };
+            let wide: Vec<u16> = OsStr::new(probe_path.as_os_str())
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let mut free_avail: u64 = 0;
+            let mut total_bytes: u64 = 0;
+            let mut total_free: u64 = 0;
+            let ok = unsafe {
+                GetDiskFreeSpaceExW(
+                    wide.as_ptr(),
+                    &mut free_avail,
+                    &mut total_bytes,
+                    &mut total_free,
+                )
+            };
+            if ok != 0 {
+                return Some(free_avail);
+            }
+            None
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = path;
+            None
+        }
+    }
+}
