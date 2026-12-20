@@ -2943,6 +2943,15 @@ impl FfmpegEngine {
             return Err(anyhow!("El archivo de origen no existe o está vacío"));
         }
 
+        if let Some(parent) = std::path::Path::new(output_path).parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Err(e) = tokio::fs::create_dir_all(parent).await {
+                    self.active_compress_jobs.lock().remove(job_id);
+                    return Err(anyhow!("No se pudo crear la carpeta de destino: {}", e));
+                }
+            }
+        }
+
         let meta = self.get_video_metadata(&resolved).await.ok();
         let raw_duration = meta.as_ref().map(|m| m.duration_seconds).unwrap_or(0.0).max(1.0);
         let duration = match (trim_start, trim_end) {
@@ -2953,42 +2962,7 @@ impl FfmpegEngine {
         };
 
         let is_target_mb = mode == "target_mb" && target_mb.unwrap_or(0.0) > 0.5;
-        let has_trim = trim_start.is_some() || trim_end.is_some();
         let encoder_used: String;
-
-        // C3: Si ya cumple el tamaño objetivo en MB (sin recorte, filtros ni normalización), evitar recodificar y preservar 100% la calidad original.
-        if is_target_mb
-            && !has_trim
-            && vf_opt.is_none()
-            && opts.normalize_lufs.is_none()
-            && !opts.strip_metadata
-        {
-            let target_limit_bytes = (target_mb.unwrap_or(24.0) * 1024.0 * 1024.0) as u64;
-            if original_bytes <= target_limit_bytes {
-                self.active_compress_jobs.lock().remove(job_id);
-                if let Some(app) = app_handle {
-                    let _ = app.emit("video-compress-progress", CompressProgress {
-                        job_id: job_id.to_string(),
-                        percent: 100.0,
-                        current_seconds: duration,
-                        total_seconds: duration,
-                        fps: 0.0,
-                        speed: 0.0,
-                        eta_seconds: 0.0,
-                        output_bytes: original_bytes,
-                        status: "Ya cumple el tamaño objetivo (sin pérdida de calidad)".to_string(),
-                    });
-                }
-                return Ok(CompressVideoResult {
-                    output_path: resolved,
-                    original_bytes,
-                    compressed_bytes: original_bytes,
-                    saved_percent: 0.0,
-                    encoder_used: "Direct Copy (Sin recodificar)".to_string(),
-                    kept_original: true,
-                });
-            }
-        }
 
         let apply_input_trim = |c: &mut Command| {
             if let Some(s) = trim_start {
@@ -3505,31 +3479,12 @@ impl FfmpegEngine {
             .map(|m| m.len())
             .unwrap_or(0);
 
-        // Safety guard: in quality mode, if compressed file isn't smaller (and no trim was applied), keep original
-        let has_trim = trim_start.is_some() || trim_end.is_some();
-        if !is_target_mb && !has_trim && compressed_bytes >= original_bytes {
+        if compressed_bytes == 0 {
             let _ = tokio::fs::remove_file(output_path).await;
-            if let Some(app) = app_handle {
-                let _ = app.emit("video-compress-progress", CompressProgress {
-                    job_id: job_id.to_string(),
-                    percent: 100.0,
-                    current_seconds: duration,
-                    total_seconds: duration,
-                    fps: 0.0,
-                    speed: 0.0,
-                    eta_seconds: 0.0,
-                    output_bytes: original_bytes,
-                    status: "El original ya está altamente comprimido".to_string(),
-                });
-            }
-            return Ok(CompressVideoResult {
-                output_path: resolved,
-                original_bytes,
-                compressed_bytes: original_bytes,
-                saved_percent: 0.0,
-                kept_original: true,
-                encoder_used,
-            });
+            return Err(anyhow!(
+                "FFmpeg finalizó sin generar el archivo de salida en {}",
+                output_path
+            ));
         }
 
         let mut final_output_path = output_path.to_string();
