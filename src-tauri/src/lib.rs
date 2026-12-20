@@ -1276,6 +1276,25 @@ async fn stop_and_save_daemon_target(
 }
 
 #[tauri::command]
+async fn cancel_daemon_target(
+    id: String,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<bool, String> {
+    let ok = state.daemon.cancel_recording_target(&id).await;
+    if ok {
+        let mut cfg = state.storage.load_config();
+        if let Some(t) = cfg.daemon_targets.iter_mut().find(|t| t.id == id) {
+            t.enabled = false;
+        }
+        let _ = state.storage.save_config(&cfg);
+        let targets = state.daemon.get_targets().await;
+        let _ = app.emit("daemon-targets-updated", &targets);
+    }
+    Ok(ok)
+}
+
+#[tauri::command]
 async fn check_daemon_targets_now(
     state: State<'_, AppState>,
     app: AppHandle,
@@ -3627,6 +3646,7 @@ pub fn run() {
             remove_daemon_target,
             toggle_daemon_target,
             stop_and_save_daemon_target,
+            cancel_daemon_target,
             check_daemon_targets_now,
             export_vertical_video,
             start_download,

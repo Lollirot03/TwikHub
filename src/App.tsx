@@ -6091,7 +6091,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.3</span>
+                  <span>TwikHub v1.0.4</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -7787,22 +7787,49 @@ pushRecentSearch(raw);
                       {/* Right: Actions */}
                       <div className="daemon-actions-col" style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
                         {target.is_recording && !isPostProcessing && (
-                          <button
-                            type="button"
-                            className="dl-action-btn"
-                            style={{ padding: "5px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}
-                            title="Finalizar descarga ahora y guardar/convertir lo grabado hasta este momento sin desactivar la regla"
-                            onClick={async () => {
-                              try {
-                                await invoke("stop_and_save_daemon_target", { id: target.id });
-                                showToast("Finalizando grabación", `Guardando y procesando ${target.channel}...`, "info");
-                              } catch (e) {
-                                showToast("Error al finalizar", String(e), "error");
-                              }
-                            }}
-                          >
-                            ⏹ Guardar
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="dl-action-btn"
+                              style={{ padding: "5px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}
+                              title="Finalizar descarga ahora y guardar/convertir lo grabado hasta este momento sin desactivar la regla"
+                              onClick={async () => {
+                                try {
+                                  await invoke("stop_and_save_daemon_target", { id: target.id });
+                                  showToast("Finalizando grabación", `Guardando y procesando ${target.channel}...`, "info");
+                                } catch (e) {
+                                  showToast("Error al finalizar", String(e), "error");
+                                }
+                              }}
+                            >
+                              ⏹ Guardar
+                            </button>
+                            <button
+                              type="button"
+                              className="dl-action-btn"
+                              style={{
+                                padding: "5px 10px",
+                                fontSize: "11.5px",
+                                whiteSpace: "nowrap",
+                                color: "#fca5a5",
+                                borderColor: "rgba(239, 68, 68, 0.35)",
+                                background: "rgba(239, 68, 68, 0.1)",
+                              }}
+                              title="Cancelar grabación sin guardar el archivo parcial y pausar la regla (no elimina el canal)"
+                              onClick={async () => {
+                                try {
+                                  await invoke("cancel_daemon_target", { id: target.id });
+                                  const updated = await invoke<WatchTarget[]>("get_daemon_targets");
+                                  setDaemonTargets(updated);
+                                  showToast("Grabación cancelada", `Se canceló la grabación de ${target.channel} y se pausó la regla.`, "info");
+                                } catch (e) {
+                                  showToast("Error al cancelar", String(e), "error");
+                                }
+                              }}
+                            >
+                              ✕ Cancelar
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
@@ -7860,8 +7887,8 @@ pushRecentSearch(raw);
                                   handleRemoveDaemonRule(target.id);
                                 }}
                               >
-                                <span>✕</span>
-                                <span>Eliminar</span>
+                                <span>🗑️</span>
+                                <span>Eliminar regla</span>
                               </button>
                             </div>
                           )}
@@ -12004,7 +12031,7 @@ pushRecentSearch(raw);
                               🔄 Actualizaciones Automáticas (GitHub Releases)
                             </span>
                             <span className="badge-tag">
-                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.3"}
+                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.4"}
                             </span>
                           </div>
                           <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

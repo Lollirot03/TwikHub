@@ -80,6 +80,12 @@ pub struct DaemonRecordingProgressEvent {
     pub status: String,
 }
 
+#[derive(Clone)]
+struct RecordingControls {
+    cancel_token: Arc<AtomicBool>,
+    stop_and_save_token: Arc<AtomicBool>,
+}
+
 pub struct DaemonManager {
     targets: Arc<Mutex<Vec<WatchTarget>>>,
     is_running: Arc<AtomicBool>,
@@ -91,7 +97,7 @@ pub struct DaemonManager {
     app_handle: Arc<Mutex<Option<AppHandle>>>,
     default_save_dir: Arc<Mutex<String>>,
     active_limiters: Arc<parking_lot::Mutex<Vec<Arc<DynamicRateLimiter>>>>,
-    active_cancellations: Arc<parking_lot::Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    active_cancellations: Arc<parking_lot::Mutex<HashMap<String, RecordingControls>>>,
     notified_live_targets: Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
 }
 
@@ -202,16 +208,16 @@ impl DaemonManager {
             }
         };
         if should_cancel {
-            if let Some(tok) = self.active_cancellations.lock().remove(&updated.id) {
-                tok.store(true, Ordering::Relaxed);
+            if let Some(ctrl) = self.active_cancellations.lock().remove(&updated.id) {
+                ctrl.stop_and_save_token.store(true, Ordering::Relaxed);
             }
         }
         found
     }
 
     pub async fn remove_target(&self, id: &str) {
-        if let Some(tok) = self.active_cancellations.lock().remove(id) {
-            tok.store(true, Ordering::Relaxed);
+        if let Some(ctrl) = self.active_cancellations.lock().remove(id) {
+            ctrl.stop_and_save_token.store(true, Ordering::Relaxed);
         }
         let mut t = self.targets.lock().await;
         t.retain(|item| item.id != id);
@@ -219,8 +225,8 @@ impl DaemonManager {
 
     pub async fn toggle_target(&self, id: &str, enabled: bool) {
         if !enabled {
-            if let Some(tok) = self.active_cancellations.lock().get(id).cloned() {
-                tok.store(true, Ordering::Relaxed);
+            if let Some(ctrl) = self.active_cancellations.lock().get(id).cloned() {
+                ctrl.stop_and_save_token.store(true, Ordering::Relaxed);
             }
         }
         let mut t = self.targets.lock().await;
@@ -233,8 +239,8 @@ impl DaemonManager {
     }
 
     pub async fn stop_and_save_target(&self, id: &str) -> bool {
-        let triggered = if let Some(tok) = self.active_cancellations.lock().get(id).cloned() {
-            tok.store(true, Ordering::Relaxed);
+        let triggered = if let Some(ctrl) = self.active_cancellations.lock().get(id).cloned() {
+            ctrl.stop_and_save_token.store(true, Ordering::Relaxed);
             true
         } else {
             false
@@ -243,6 +249,26 @@ impl DaemonManager {
             let mut t = self.targets.lock().await;
             if let Some(target) = t.iter_mut().find(|i| i.id == id) {
                 target.last_status = Some("⏹ Finalizando y guardando grabación...".to_string());
+            }
+        }
+        triggered
+    }
+
+    /// Cancels an active recording immediately without saving/remuxing the partial file,
+    /// and pauses the surveillance rule so the radar does not immediately re-record it.
+    pub async fn cancel_recording_target(&self, id: &str) -> bool {
+        let triggered = if let Some(ctrl) = self.active_cancellations.lock().get(id).cloned() {
+            ctrl.cancel_token.store(true, Ordering::Relaxed);
+            true
+        } else {
+            false
+        };
+        if triggered {
+            let mut t = self.targets.lock().await;
+            if let Some(target) = t.iter_mut().find(|i| i.id == id) {
+                target.enabled = false;
+                target.is_recording = false;
+                target.last_status = Some("✕ Grabación cancelada • Regla pausada".to_string());
             }
         }
         triggered
@@ -395,8 +421,16 @@ impl DaemonManager {
         let stop_and_save_token = Arc::new(AtomicBool::new(false));
         {
             // Al pausar o eliminar un canal en plena grabación, detenemos limpiamente guardando lo ya descargado.
-            self.active_cancellations.lock().insert(target.id.clone(), stop_and_save_token.clone());
+            // Al cancelar explícitamente, abortamos sin guardar y pausamos la regla.
+            self.active_cancellations.lock().insert(
+                target.id.clone(),
+                RecordingControls {
+                    cancel_token: cancel_token.clone(),
+                    stop_and_save_token: stop_and_save_token.clone(),
+                },
+            );
         }
+        let cancel_token_c = cancel_token.clone();
         let active_cancellations_c = self.active_cancellations.clone();
         let hls_c = self.hls.clone();
         let storage_c = self.storage.clone();
@@ -492,8 +526,16 @@ impl DaemonManager {
                 active_cancellations_c.lock().remove(&target_id);
             }
 
+            let was_cancelled = cancel_token_c.load(Ordering::Relaxed);
             let cfg = storage_c.load_config();
-            if let Err(ref e) = dl_res {
+            if was_cancelled {
+                let mut list = targets_arc.lock().await;
+                if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
+                    item.is_recording = false;
+                    item.enabled = false;
+                    item.last_status = Some("✕ Grabación cancelada • Regla pausada".to_string());
+                }
+            } else if let Err(ref e) = dl_res {
                 eprintln!("[Daemon] Error grabando canal {} ({}): {}", channel_name, target_id, e);
                 let _ = notif_c
                     .notify(
@@ -509,6 +551,11 @@ impl DaemonManager {
                         },
                     )
                     .await;
+                let mut list = targets_arc.lock().await;
+                if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
+                    item.is_recording = false;
+                    item.last_status = Some("⚠️ Grabación interrumpida • Esperando nuevo directo".to_string());
+                }
             } else {
                 if let Some(ref script) = cfg.post_download_script {
                     if !script.trim().is_empty() {
@@ -535,25 +582,25 @@ impl DaemonManager {
                         },
                     )
                     .await;
-            }
 
-            // Mark finished
-            {
-                let mut list = targets_arc.lock().await;
-                if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
-                    item.is_recording = false;
-                    item.last_status = Some("✅ Emisión finalizada • Esperando nuevo directo".to_string());
+                // Mark finished
+                {
+                    let mut list = targets_arc.lock().await;
+                    if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
+                        item.is_recording = false;
+                        item.last_status = Some("✅ Emisión finalizada • Esperando nuevo directo".to_string());
+                    }
+                }
+
+                if let Some(ref wh) = webhook_finish {
+                    let desc = format!("✅ Grabación de **{}** finalizada.\nArchivo: `{}`", channel_name, output_path);
+                    Self::send_discord_notification(wh, "Grabación Finalizada con Éxito", &desc, 0x22c55e).await;
                 }
             }
 
             if let Some(ref app) = app_handle_opt {
                 let list = targets_arc.lock().await.clone();
                 let _ = app.emit("daemon-targets-updated", &list);
-            }
-
-            if let Some(ref wh) = webhook_finish {
-                let desc = format!("✅ Grabación de **{}** finalizada.\nArchivo: `{}`", channel_name, output_path);
-                Self::send_discord_notification(wh, "Grabación Finalizada con Éxito", &desc, 0x22c55e).await;
             }
         });
     }
