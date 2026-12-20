@@ -2060,7 +2060,7 @@ impl HlsDownloader {
 
         if needs_finalize {
             let base_finalize_msg = if options.stable_sync {
-                "Normalizando vídeo/audio estable para DaVinci Resolve".to_string()
+                "Normalizando vídeo/audio estable (CFR)".to_string()
             } else if norm_fmt == "mov_pcm24" {
                 "Convirtiendo audio a PCM 24-bit + sincronizando 0ms (.mov +faststart)".to_string()
             } else if norm_fmt == "mov_pcm" {

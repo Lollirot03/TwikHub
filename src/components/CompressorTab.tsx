@@ -51,7 +51,7 @@ interface CompressorTabProps {
   onAddFiles: () => void;
   onAddPaths: (paths: string[]) => void;
   onConfigureJob: (job: CompressQueueJob) => void;
-  onQuickPresetChange: (jobId: string, preset: "h264" | "hevc" | "av1" | "discord_25mb") => void;
+  onQuickPresetChange: (jobId: string, preset: "h264" | "hevc" | "av1" | "discord_25mb" | "telegram_2gb") => void;
   onApplyConfigToAll: (sourceJob: CompressQueueJob) => void;
   onSavePresetFromJob: (job: CompressQueueJob, name: string) => void;
   onApplyCustomPresetToAll: (preset: CompressCustomPreset) => void;
@@ -478,12 +478,13 @@ export function CompressorTab({
                             style={{ padding: "4px 6px", fontSize: "11px" }}
                             value=""
                             onChange={(e) => {
-                              const val = e.target.value as "h264" | "hevc" | "av1" | "discord_25mb" | "";
+                              const val = e.target.value as "h264" | "hevc" | "av1" | "discord_25mb" | "telegram_2gb" | "";
                               if (val) onQuickPresetChange(job.id, val);
                             }}
                             title="Aplicar perfil rápido sin abrir el analizador"
                           >
                             <option value="">Perfil rápido...</option>
+                            <option value="telegram_2gb">✈️ Telegram (&lt; 2 GB • Máx. calidad)</option>
                             <option value="av1">🚀 AV1 (Ultra ahorro)</option>
                             <option value="hevc">📦 H.265 / HEVC</option>
                             <option value="h264">🗜️ H.264 (Compatible)</option>

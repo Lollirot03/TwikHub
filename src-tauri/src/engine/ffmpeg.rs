@@ -873,6 +873,8 @@ impl FfmpegEngine {
             .arg("-hide_banner")
             .arg("-loglevel")
             .arg("error")
+            .arg("-threads")
+            .arg("0")
             .arg("-analyzeduration")
             .arg("10M")
             .arg("-probesize")
@@ -2923,7 +2925,42 @@ impl FfmpegEngine {
         };
 
         let is_target_mb = mode == "target_mb" && target_mb.unwrap_or(0.0) > 0.5;
+        let has_trim = trim_start.is_some() || trim_end.is_some();
         let encoder_used: String;
+
+        // C3: Si ya cumple el tamaño objetivo en MB (sin recorte, filtros ni normalización), evitar recodificar y preservar 100% la calidad original.
+        if is_target_mb
+            && !has_trim
+            && vf_opt.is_none()
+            && opts.normalize_lufs.is_none()
+            && !opts.strip_metadata
+        {
+            let target_limit_bytes = (target_mb.unwrap_or(24.0) * 1024.0 * 1024.0) as u64;
+            if original_bytes <= target_limit_bytes {
+                self.active_compress_jobs.lock().remove(job_id);
+                if let Some(app) = app_handle {
+                    let _ = app.emit("video-compress-progress", CompressProgress {
+                        job_id: job_id.to_string(),
+                        percent: 100.0,
+                        current_seconds: duration,
+                        total_seconds: duration,
+                        fps: 0.0,
+                        speed: 0.0,
+                        eta_seconds: 0.0,
+                        output_bytes: original_bytes,
+                        status: "Ya cumple el tamaño objetivo (sin pérdida de calidad)".to_string(),
+                    });
+                }
+                return Ok(CompressVideoResult {
+                    output_path: resolved,
+                    original_bytes,
+                    compressed_bytes: original_bytes,
+                    saved_percent: 0.0,
+                    encoder_used: "Direct Copy (Sin recodificar)".to_string(),
+                    kept_original: true,
+                });
+            }
+        }
 
         let apply_input_trim = |c: &mut Command| {
             if let Some(s) = trim_start {
@@ -2962,18 +2999,49 @@ impl FfmpegEngine {
                 encoder_used = format!("{} (VBR)", hw_enc);
                 let maxrate_kbps = ((video_kbps as f64) * 1.25).round() as u32;
                 let bufsize_kbps = (video_kbps * 2).max(500);
+                let nv_preset = match speed_preset {
+                    "ultrafast" => "p2",
+                    "fast" => "p4",
+                    "slow" => "p6",
+                    _ => "p5",
+                };
+                let sw_preset = match speed_preset {
+                    "ultrafast" | "fast" | "medium" | "slow" => speed_preset,
+                    _ => "medium",
+                };
+                let amf_quality = match speed_preset {
+                    "ultrafast" | "fast" => "speed",
+                    "slow" => "quality",
+                    _ => "balanced",
+                };
                 let mut cmd = self.create_command();
-                cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+                cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "0"]);
                 apply_input_trim(&mut cmd);
                 cmd.args(["-i", &resolved, "-c:v", &hw_enc]);
                 if hw_enc.ends_with("_nvenc") {
                     cmd.args([
-                        "-preset", "p5",
+                        "-preset", nv_preset,
                         "-rc", "vbr",
+                        "-multipass", "qres",
                         "-b:v", &format!("{}k", video_kbps),
                         "-maxrate", &format!("{}k", maxrate_kbps),
                         "-bufsize", &format!("{}k", bufsize_kbps),
                         "-spatial-aq", "1",
+                    ]);
+                } else if hw_enc.ends_with("_qsv") {
+                    cmd.args([
+                        "-preset", sw_preset,
+                        "-b:v", &format!("{}k", video_kbps),
+                        "-maxrate", &format!("{}k", maxrate_kbps),
+                        "-bufsize", &format!("{}k", bufsize_kbps),
+                    ]);
+                } else if hw_enc.ends_with("_amf") {
+                    cmd.args([
+                        "-quality", amf_quality,
+                        "-rc", "vbr_peak",
+                        "-b:v", &format!("{}k", video_kbps),
+                        "-maxrate", &format!("{}k", maxrate_kbps),
+                        "-bufsize", &format!("{}k", bufsize_kbps),
                     ]);
                 } else {
                     cmd.args([
@@ -3083,30 +3151,34 @@ impl FfmpegEngine {
                     "libx264 (2-Pass)".to_string()
                 };
 
-                // Pass 1
+                let sw_preset = match speed_preset {
+                    "ultrafast" | "fast" | "medium" | "slow" => speed_preset,
+                    _ => "fast",
+                };
+
+                // Pass 1 (honors trim, vf filters, and preset)
                 let mut p1 = self.create_command();
+                p1.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "0"]);
+                apply_input_trim(&mut p1);
+                p1.args(["-i", &resolved]);
                 if use_hevc {
                     let stats_path = format!("{}_x265.log", pass_log_str);
                     p1.args([
-                        "-y", "-hide_banner", "-loglevel", "error",
-                        "-i", &resolved,
-                        "-c:v", "libx265", "-preset", "fast",
+                        "-c:v", "libx265", "-preset", sw_preset,
                         "-b:v", &format!("{}k", video_kbps),
                         "-x265-params", &format!("pass=1:stats={}:no-info=1", stats_path.replace('\\', "/").replace(':', "\\:")),
-                        "-an", "-f", "mp4",
-                        "-progress", "pipe:1",
                     ]);
                 } else {
                     p1.args([
-                        "-y", "-hide_banner", "-loglevel", "error",
-                        "-i", &resolved,
-                        "-c:v", "libx264", "-preset", "fast",
+                        "-c:v", "libx264", "-preset", sw_preset,
                         "-b:v", &format!("{}k", video_kbps),
                         "-pass", "1", "-passlogfile", &pass_log_str,
-                        "-an", "-f", "mp4",
-                        "-progress", "pipe:1",
                     ]);
                 }
+                if let Some(ref vf) = vf_opt {
+                    p1.args(["-vf", vf]);
+                }
+                p1.args(["-pix_fmt", "yuv420p", "-an", "-f", "mp4", "-progress", "pipe:1"]);
                 #[cfg(windows)]
                 p1.arg("NUL");
                 #[cfg(not(windows))]
@@ -3126,6 +3198,7 @@ impl FfmpegEngine {
                 if let Some(stdout) = p1_child.stdout.take() {
                     let mut reader = tokio::io::BufReader::new(stdout).lines();
                     let mut cur_fps = 0.0_f64;
+                    let mut cur_speed = 0.0_f64;
                     while let Ok(Some(line)) = reader.next_line().await {
                         if cancel_flag.load(Ordering::SeqCst) {
                             let _ = p1_child.kill().await;
@@ -3136,10 +3209,13 @@ impl FfmpegEngine {
                             if let Ok(f) = f_str.trim().parse::<f64>() {
                                 cur_fps = f;
                             }
+                        } else if let Some(sp) = Self::parse_ffmpeg_speed(trimmed) {
+                            cur_speed = sp;
                         } else if let Some(us_str) = trimmed.strip_prefix("out_time_us=") {
                             if let Ok(us) = us_str.parse::<f64>() {
                                 let cur = (us / 1_000_000.0).max(0.0);
                                 let pct = ((cur / duration) * 50.0).clamp(0.5, 49.5);
+                                let eta = if cur_speed > 0.05 { ((duration - cur).max(0.0) + duration) / cur_speed } else { 0.0 };
                                 if let Some(app) = app_handle {
                                     let _ = app.emit("video-compress-progress", CompressProgress {
                                         job_id: job_id.to_string(),
@@ -3147,8 +3223,8 @@ impl FfmpegEngine {
                                         current_seconds: cur.min(duration),
                                         total_seconds: duration,
                                         fps: cur_fps,
-                                        speed: 0.0,
-                                        eta_seconds: 0.0,
+                                        speed: cur_speed,
+                                        eta_seconds: eta,
                                         output_bytes: 0,
                                         status: format!("Comprimiendo a {:.0} MB (Pasada 1/2 • {:.1} fps)...", mb, cur_fps),
                                     });
@@ -3178,35 +3254,40 @@ impl FfmpegEngine {
                     return Err(anyhow!("Falló la primera pasada 2-pass: {}", p1_err.trim()));
                 }
 
-                // Pass 2
+                // Pass 2 (honors trim, vf filters, audio options, metadata, and preset)
                 let mut p2 = self.create_command();
+                p2.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "0"]);
+                apply_input_trim(&mut p2);
+                p2.args(["-i", &resolved]);
                 if use_hevc {
                     let stats_path = format!("{}_x265.log", pass_log_str);
                     p2.args([
-                        "-y", "-hide_banner", "-loglevel", "error",
-                        "-i", &resolved,
-                        "-c:v", "libx265", "-preset", "fast",
+                        "-c:v", "libx265", "-preset", sw_preset,
                         "-b:v", &format!("{}k", video_kbps),
                         "-x265-params", &format!("pass=2:stats={}:no-info=1", stats_path.replace('\\', "/").replace(':', "\\:")),
                         "-tag:v", "hvc1",
-                        "-c:a", "aac", "-b:a", &format!("{}k", audio_kbps as u32),
-                        "-movflags", "+faststart",
-                        "-progress", "pipe:1",
-                        output_path,
                     ]);
                 } else {
                     p2.args([
-                        "-y", "-hide_banner", "-loglevel", "error",
-                        "-i", &resolved,
-                        "-c:v", "libx264", "-preset", "fast",
+                        "-c:v", "libx264", "-preset", sw_preset,
                         "-b:v", &format!("{}k", video_kbps),
                         "-pass", "2", "-passlogfile", &pass_log_str,
-                        "-c:a", "aac", "-b:a", &format!("{}k", audio_kbps as u32),
-                        "-movflags", "+faststart",
-                        "-progress", "pipe:1",
-                        output_path,
                     ]);
                 }
+                if let Some(ref vf) = vf_opt {
+                    p2.args(["-vf", vf]);
+                }
+                if opts.strip_metadata {
+                    p2.args(["-map_metadata", "-1"]);
+                }
+                p2.args(["-pix_fmt", "yuv420p"]);
+                for a in Self::build_compress_audio_args(&opts, audio_kbps as u32, is_webm) {
+                    p2.arg(a);
+                }
+                if is_mp4 {
+                    p2.args(["-movflags", "+faststart"]);
+                }
+                p2.args(["-progress", "pipe:1", output_path]);
                 p2.stdout(Stdio::piped()).stderr(Stdio::piped());
 
                 let mut child = match p2.spawn() {
@@ -3225,6 +3306,7 @@ impl FfmpegEngine {
                 if let Some(stdout) = child.stdout.take() {
                     let mut reader = tokio::io::BufReader::new(stdout).lines();
                     let mut cur_fps = 0.0_f64;
+                    let mut cur_speed = 0.0_f64;
                     let mut cur_size = 0_u64;
                     while let Ok(Some(line)) = reader.next_line().await {
                         if cancel_flag.load(Ordering::SeqCst) {
@@ -3236,6 +3318,8 @@ impl FfmpegEngine {
                             if let Ok(f) = f_str.trim().parse::<f64>() {
                                 cur_fps = f;
                             }
+                        } else if let Some(sp) = Self::parse_ffmpeg_speed(trimmed) {
+                            cur_speed = sp;
                         } else if let Some(sz_str) = trimmed.strip_prefix("total_size=") {
                             if let Ok(sz) = sz_str.trim().parse::<u64>() {
                                 cur_size = sz;
@@ -3244,6 +3328,7 @@ impl FfmpegEngine {
                             if let Ok(us) = us_str.parse::<f64>() {
                                 let cur = (us / 1_000_000.0).max(0.0);
                                 let pct = (50.0 + (cur / duration) * 50.0).clamp(50.0, 99.5);
+                                let eta = if cur_speed > 0.05 { ((duration - cur).max(0.0)) / cur_speed } else { 0.0 };
                                 if let Some(app) = app_handle {
                                     let _ = app.emit("video-compress-progress", CompressProgress {
                                         job_id: job_id.to_string(),
@@ -3251,8 +3336,8 @@ impl FfmpegEngine {
                                         current_seconds: cur.min(duration),
                                         total_seconds: duration,
                                         fps: cur_fps,
-                                        speed: 0.0,
-                                        eta_seconds: 0.0,
+                                        speed: cur_speed,
+                                        eta_seconds: eta,
                                         output_bytes: cur_size,
                                         status: format!("Comprimiendo a {:.0} MB (Pasada 2/2 • {:.1} fps)...", mb, cur_fps),
                                     });

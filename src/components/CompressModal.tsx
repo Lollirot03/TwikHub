@@ -598,6 +598,7 @@ export function CompressModal({
                         { label: "WhatsApp 16MB", mb: 15.5 },
                         { label: "Discord 25MB", mb: 24 },
                         { label: "50MB", mb: 48 },
+                        { label: "✈️ Telegram <2GB", mb: 1950, telegram: true },
                       ].map((p) => (
                         <button
                           key={p.label}
@@ -609,6 +610,13 @@ export function CompressModal({
                             if (origMb <= 0) return;
                             const pct = Math.max(5, Math.min(90, Math.round((1 - p.mb / origMb) * 100)));
                             setReductionPct(pct);
+                            if (p.telegram) {
+                              setCodec("hevc");
+                              if (analysis.duration_seconds > 10800) {
+                                setMaxHeight((h) => h ?? 720);
+                                setMaxFps((f) => f ?? 30);
+                              }
+                            }
                           }}
                         >
                           {p.label}

@@ -6091,7 +6091,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.1</span>
+                  <span>TwikHub v1.0.2</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -9890,16 +9890,32 @@ pushRecentSearch(raw);
                 setCompressModalItem({ title: job.title, file_path: job.filePath });
               }}
               onQuickPresetChange={(jobId, preset) => {
-                const req: CustomCompressRequest =
-          preset === "discord_25mb"
-                    ? { mode: "target_mb", codec: "h264", targetMb: 24.0, label: "Discord (< 25 MB)" }
-                    : preset === "av1"
-                    ? { mode: "quality", codec: "av1", crf: config?.compression_crf ?? 24, label: "AV1 · Ultra ahorro" }
-                    : preset === "hevc"
-                    ? { mode: "quality", codec: "hevc", crf: config?.compression_crf ?? 21, label: "HEVC · Máx. ahorro" }
-                    : { mode: "quality", codec: "h264", crf: config?.compression_crf ?? 21, label: "H.264 · Compatible" };
                 setCompressQueue((prev) =>
-          prev.map((j) => (j.id === jobId ? { ...j, request: req, configured: true } : j))
+                  prev.map((j) => {
+                    if (j.id !== jobId) return j;
+                    let req: CustomCompressRequest;
+                    if (preset === "telegram_2gb") {
+                      const isLong = (j.durationSeconds || 0) > 10800;
+                      req = {
+                        mode: "target_mb",
+                        codec: "hevc",
+                        targetMb: 1950,
+                        label: isLong ? "Telegram <2GB (720p30)" : "Telegram (< 2 GB)",
+                        options: isLong
+                          ? { encoder_preset: "medium", max_height: 720, max_fps: 30, audio_mode: "aac_128", container: "mp4" }
+                          : { encoder_preset: "medium", audio_mode: "aac_192", container: "mp4" },
+                      };
+                    } else if (preset === "discord_25mb") {
+                      req = { mode: "target_mb", codec: "h264", targetMb: 24.0, label: "Discord (< 25 MB)" };
+                    } else if (preset === "av1") {
+                      req = { mode: "quality", codec: "av1", crf: config?.compression_crf ?? 24, label: "AV1 · Ultra ahorro" };
+                    } else if (preset === "hevc") {
+                      req = { mode: "quality", codec: "hevc", crf: config?.compression_crf ?? 21, label: "HEVC · Máx. ahorro" };
+                    } else {
+                      req = { mode: "quality", codec: "h264", crf: config?.compression_crf ?? 21, label: "H.264 · Compatible" };
+                    }
+                    return { ...j, request: req, configured: true };
+                  })
                 );
               }}
               onApplyConfigToAll={(sourceJob) => {
@@ -11777,12 +11793,12 @@ pushRecentSearch(raw);
                           showToast("Formato Guardado", `Formato predeterminado: ${formatOutputLabel(fmt)}`, "info");
                         }}
                       >
-                        <option value="mp4">MP4 Universal (+faststart • apertura instantánea)</option>
-                        <option value="mov">MOV (QuickTime / Copy +faststart)</option>
-                        <option value="mov_pcm">MOV Edición Pro (H.264 Copy + Audio PCM 16-bit 48kHz)</option>
-                        <option value="mov_pcm24">MOV Edición Studio (H.264 Copy + Audio PCM 24-bit 48kHz)</option>
-                        <option value="mkv">MKV (Matroska)</option>
-                        <option value="ts">TS (MPEG-TS directo)</option>
+                        <option value="mp4">MP4 Universal (Rápido • Copy +faststart)</option>
+                        <option value="mov">MOV (QuickTime • Rápido Copy +faststart)</option>
+                        <option value="mov_pcm">MOV Edición Pro (Lento • Audio PCM 16-bit 48kHz)</option>
+                        <option value="mov_pcm24">MOV Edición Studio (Muy lento • Audio PCM 24-bit 48kHz)</option>
+                        <option value="mkv">MKV Matroska (Instantáneo • 0 espera)</option>
+                        <option value="ts">TS MPEG-TS (Instantáneo • Directo)</option>
                       </select>
 
                       <label className="settings-checkbox-item">
@@ -11971,7 +11987,7 @@ pushRecentSearch(raw);
                               🔄 Actualizaciones Automáticas (GitHub Releases)
                             </span>
                             <span className="badge-tag">
-                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.1"}
+                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.2"}
                             </span>
                           </div>
                           <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
