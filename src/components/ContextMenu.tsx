@@ -80,6 +80,17 @@ export function ContextMenu({
         <span>📂</span> Mostrar en el Explorador
       </div>
       <div className="context-menu-separator" />
+      {/\.(ts|mkv)$/i.test(contextMenu.item.file_path || "") && (
+        <div
+          className="context-menu-item"
+          onClick={() => {
+            onConvertVideo(contextMenu.item, "mp4", false);
+            onClose();
+          }}
+        >
+          <span>⚡</span> Remuxear a MP4 (Rápido Copy)
+        </div>
+      )}
       <div
         className="context-menu-item"
         onClick={() => {
@@ -87,16 +98,7 @@ export function ContextMenu({
           onClose();
         }}
       >
-        <span>🎬</span> Convertir a MOV Edición Pro (PCM 16-bit)
-      </div>
-      <div
-        className="context-menu-item"
-        onClick={() => {
-          onConvertVideo(contextMenu.item, "mov_pcm24", false);
-          onClose();
-        }}
-      >
-        <span>🎚️</span> Convertir a MOV Edición Studio (PCM 24-bit)
+        <span>🎬</span> Convertir a MOV (Audio PCM 16-bit)
       </div>
       <div
         className="context-menu-item"
@@ -105,7 +107,7 @@ export function ContextMenu({
           onClose();
         }}
       >
-        <span>🎞️</span> Convertir a MOV Copy (+faststart)
+        <span>🎞️</span> Convertir a MOV Copy
       </div>
       <div
         className="context-menu-item"
@@ -114,7 +116,16 @@ export function ContextMenu({
           onClose();
         }}
       >
-        <span>🔧</span> Reparar / Optimizar MP4 (+faststart)
+        <span>🔧</span> Reparar / Optimizar MP4
+      </div>
+      <div
+        className="context-menu-item"
+        onClick={() => {
+          onConvertVideo(contextMenu.item, "mp4", true);
+          onClose();
+        }}
+      >
+        <span>🛡️</span> Reparar Modo Estable (MP4 CFR + AAC)
       </div>
       <div
         className="context-menu-item"
@@ -123,7 +134,7 @@ export function ContextMenu({
           onClose();
         }}
       >
-        <span>🛡️</span> Reparar Modo Estable (CFR + PCM)
+        <span>🛡️</span> Reparar Modo Estable (MOV CFR + PCM 16-bit)
       </div>
       {(onCompressVideo || onOpenCustomCompress || onAddToCompressQueue) && (
         <>

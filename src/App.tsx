@@ -496,12 +496,12 @@ export default function App() {
   };
 
   const formatOutputLabel = (fmt?: string): string => {
-    if (fmt === "mov_pcm24") return "MOV Edición Pro (PCM 24-bit)";
-    if (fmt === "mov_pcm") return "MOV Edición Pro (PCM 16-bit)";
+    if (fmt === "mov_pcm24") return "MOV PCM 24-bit (Legado)";
+    if (fmt === "mov_pcm") return "MOV PCM 16-bit";
     if (fmt === "mov") return "MOV (Copy)";
     if (fmt === "mkv") return "MKV";
     if (fmt === "ts") return "TS";
-    return "MP4 (+faststart)";
+    return "MP4";
   };
 
   useEffect(() => {
@@ -6091,7 +6091,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.2</span>
+                  <span>TwikHub v1.0.3</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -10399,6 +10399,23 @@ pushRecentSearch(raw);
                               <div className="row-overflow-menu">
                                 {dl.is_finished && dl.file_path && (
                                   <>
+                                    {/\.(ts|mkv)$/i.test(dl.file_path) && (
+                                      <button
+                                        type="button"
+                                        className="row-overflow-item"
+                                        onClick={() => {
+                                          setOpenRowMenuKey(null);
+                                          handleConvertLibraryVideo(
+                                            { title: dl.title || "Vídeo", file_path: dl.file_path! },
+                                            "mp4",
+                                            false
+                                          );
+                                        }}
+                                      >
+                                        <span>⚡</span>
+                                        <span>Remuxear a MP4</span>
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       className="row-overflow-item"
@@ -11793,10 +11810,10 @@ pushRecentSearch(raw);
                           showToast("Formato Guardado", `Formato predeterminado: ${formatOutputLabel(fmt)}`, "info");
                         }}
                       >
-                        <option value="mp4">MP4 Universal (Rápido • Copy +faststart)</option>
-                        <option value="mov">MOV (QuickTime • Rápido Copy +faststart)</option>
-                        <option value="mov_pcm">MOV Edición Pro (Lento • Audio PCM 16-bit 48kHz)</option>
-                        <option value="mov_pcm24">MOV Edición Studio (Muy lento • Audio PCM 24-bit 48kHz)</option>
+                        <option value="mp4">MP4 Universal (Rápido • Copy)</option>
+                        <option value="mov">MOV (QuickTime • Rápido Copy)</option>
+                        <option value="mov_pcm">MOV (Audio PCM 16-bit • Linux / Máx. compatibilidad)</option>
+                        <option value="mov_pcm24">MOV (Audio PCM 24-bit • Legado / Archivo grande)</option>
                         <option value="mkv">MKV Matroska (Instantáneo • 0 espera)</option>
                         <option value="ts">TS MPEG-TS (Instantáneo • Directo)</option>
                       </select>
@@ -11987,7 +12004,7 @@ pushRecentSearch(raw);
                               🔄 Actualizaciones Automáticas (GitHub Releases)
                             </span>
                             <span className="badge-tag">
-                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.2"}
+                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.3"}
                             </span>
                           </div>
                           <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -12940,12 +12957,12 @@ pushRecentSearch(raw);
                   value={downloadModal.format}
                   onChange={(e) => setDownloadModal((prev) => ({ ...prev, format: e.target.value as OutputFormatOption }))}
                 >
-                  <option value="mp4">mp4 (Universal +faststart)</option>
-                  <option value="mov">mov (QuickTime / Copy +faststart)</option>
-                  <option value="mov_pcm">mov (Edición Pro • H.264 + Audio PCM 16-bit 48kHz)</option>
-                  <option value="mov_pcm24">mov (Edición Studio • H.264 + Audio PCM 24-bit 48kHz)</option>
-                  <option value="mkv">mkv (Matroska)</option>
-                  <option value="ts">ts (MPEG-TS)</option>
+                  <option value="mp4">mp4 (Universal • Rápido Copy)</option>
+                  <option value="mov">mov (QuickTime • Rápido Copy)</option>
+                  <option value="mov_pcm">mov (Audio PCM 16-bit • Linux / Máx. compatibilidad)</option>
+                  <option value="mov_pcm24">mov (Audio PCM 24-bit • Legado / Archivo grande)</option>
+                  <option value="mkv">mkv (Matroska • 0 espera)</option>
+                  <option value="ts">ts (MPEG-TS • Directo)</option>
                 </select>
               </div>
 

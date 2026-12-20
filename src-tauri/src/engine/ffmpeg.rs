@@ -857,6 +857,26 @@ impl FfmpegEngine {
             || lower_in.ends_with(".mts")
             || lower_in.ends_with(".m2ts");
 
+        // Omit +faststart on files > 4 GB to avoid a full second-pass disk rewrite on long recordings
+        const FASTSTART_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+        let input_size_bytes: u64 = if is_concat_input {
+            let parent = std::path::Path::new(input_path)
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."));
+            if let Ok(manifest_txt) = tokio::fs::read_to_string(input_path).await {
+                manifest_txt
+                    .lines()
+                    .filter_map(|l| l.trim().strip_prefix("file '").and_then(|r| r.strip_suffix('\'')))
+                    .map(|rel| std::fs::metadata(parent.join(rel)).map(|m| m.len()).unwrap_or(0))
+                    .sum()
+            } else {
+                0
+            }
+        } else {
+            tokio::fs::metadata(input_path).await.map(|m| m.len()).unwrap_or(0)
+        };
+        let use_faststart = input_size_bytes <= FASTSTART_MAX_BYTES;
+
         let lower_out = output_path.to_lowercase();
         let is_mp4_or_mov_out = matches!(fmt.as_str(), "mp4" | "mov" | "mov_pcm" | "mov_pcm24")
             || (fmt.is_empty()
@@ -962,7 +982,9 @@ impl FfmpegEngine {
 
         match fmt.as_str() {
             "mp4" | "mov" | "mov_pcm" | "mov_pcm24" => {
-                cmd.arg("-movflags").arg("+faststart");
+                if use_faststart {
+                    cmd.arg("-movflags").arg("+faststart");
+                }
                 if fmt == "mov" || fmt == "mov_pcm" || fmt == "mov_pcm24" {
                     cmd.arg("-f").arg("mov");
                 } else {
@@ -977,7 +999,10 @@ impl FfmpegEngine {
             }
             _ => {
                 if lower_out.ends_with(".mov") {
-                    cmd.arg("-movflags").arg("+faststart").arg("-f").arg("mov");
+                    if use_faststart {
+                        cmd.arg("-movflags").arg("+faststart");
+                    }
+                    cmd.arg("-f").arg("mov");
                 } else if lower_out.ends_with(".mkv") {
                     cmd.arg("-f").arg("matroska");
                 } else if lower_out.ends_with(".ts") {
@@ -985,7 +1010,10 @@ impl FfmpegEngine {
                 } else if lower_out.ends_with(".webm") {
                     cmd.arg("-f").arg("webm");
                 } else {
-                    cmd.arg("-movflags").arg("+faststart").arg("-f").arg("mp4");
+                    if use_faststart {
+                        cmd.arg("-movflags").arg("+faststart");
+                    }
+                    cmd.arg("-f").arg("mp4");
                 }
             }
         }

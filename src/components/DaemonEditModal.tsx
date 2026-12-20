@@ -190,10 +190,10 @@ export function DaemonEditModal({
                 }
               >
                 <option value="global">Usar formato global (Ajustes)</option>
-                <option value="mp4">MP4 (Rápido • +faststart)</option>
+                <option value="mp4">MP4 (Rápido • Copy)</option>
                 <option value="mov">MOV (QuickTime • Rápido Copy)</option>
-                <option value="mov_pcm">MOV Edición Pro (Lento • PCM 16-bit)</option>
-                <option value="mov_pcm24">MOV Edición Studio (Muy lento • PCM 24-bit)</option>
+                <option value="mov_pcm">MOV (Audio PCM 16-bit • Máx. compatibilidad)</option>
+                <option value="mov_pcm24">MOV (Audio PCM 24-bit • Legado)</option>
                 <option value="mkv">MKV (Instantáneo • 0 espera)</option>
                 <option value="ts">TS (Instantáneo • Directo)</option>
               </select>

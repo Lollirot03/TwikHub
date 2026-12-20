@@ -960,10 +960,18 @@ impl HlsDownloader {
                 if !is_mp4_or_mov_out {
                     cmd.arg("-avoid_negative_ts").arg("make_zero");
                 }
+                let direct_bytes = tokio::fs::metadata(&temp_path).await.map(|m| m.len()).unwrap_or(0);
+                let direct_faststart = direct_bytes <= 4 * 1024 * 1024 * 1024;
                 if fmt == "mov" || fmt == "mov_pcm" || fmt == "mov_pcm24" || lower_out.ends_with(".mov") {
-                    cmd.arg("-movflags").arg("+faststart").arg("-f").arg("mov");
+                    if direct_faststart {
+                        cmd.arg("-movflags").arg("+faststart");
+                    }
+                    cmd.arg("-f").arg("mov");
                 } else if fmt == "mp4" || lower_out.ends_with(".mp4") || lower_out.ends_with(".m4v") {
-                    cmd.arg("-movflags").arg("+faststart").arg("-f").arg("mp4");
+                    if direct_faststart {
+                        cmd.arg("-movflags").arg("+faststart");
+                    }
+                    cmd.arg("-f").arg("mp4");
                 } else if fmt == "mkv" || lower_out.ends_with(".mkv") {
                     cmd.arg("-f").arg("matroska");
                 } else if fmt == "ts" || lower_out.ends_with(".ts") {
