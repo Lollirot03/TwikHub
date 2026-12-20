@@ -1,0 +1,111 @@
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
+
+/// Generator of dynamic file names based on customizable templates
+pub struct FileNameGenerator;
+
+impl FileNameGenerator {
+    /// Sanitizes a string to be a safe file name across Windows, macOS and Linux
+    pub fn sanitize_filename(name: &str) -> String {
+        let invalid_chars = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+        let clean: String = name
+            .chars()
+            .map(|c| if invalid_chars.contains(&c) || c.is_control() { '_' } else { c })
+            .collect();
+
+        // Limit length (char-safe for UTF-8) and trim trailing dots/spaces first
+        let trimmed = clean.trim().trim_end_matches('.');
+        let limited: String = trimmed.chars().take(180).collect();
+        let mut final_name = limited.trim().trim_end_matches('.').to_string();
+
+        // Avoid reserved Windows device names on the final base stem
+        let reserved = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+        let upper = final_name.to_uppercase();
+        let stem = upper.split('.').next().unwrap_or("");
+        if reserved.contains(&stem) {
+            final_name = format!("_{}", final_name);
+        }
+
+        if final_name.is_empty() {
+            "archivo".to_string()
+        } else {
+            final_name
+        }
+    }
+
+    /// Generates a final file name using a template string and contextual variables
+    pub fn generate(
+        template: &str,
+        vars: &HashMap<&str, String>,
+        extension: &str,
+    ) -> String {
+        let mut result = template.to_string();
+
+        // Strip known template placeholders that were not provided before substituting values (preserves literal `{}` in titles)
+        for known in ["channel", "title", "resolution", "type", "date", "year", "month", "day", "time", "hour", "minute", "second"] {
+            if !vars.contains_key(known) {
+                result = result.replace(&format!("{{{}}}", known), "");
+            }
+        }
+        for (key, val) in vars {
+            let token = format!("{{{}}}", key);
+            result = result.replace(&token, val);
+        }
+
+        let clean_base = Self::sanitize_filename(&result);
+        let ext = extension.trim().trim_start_matches('.');
+        if ext.is_empty() {
+            clean_base
+        } else {
+            format!("{}.{}", clean_base, ext)
+        }
+    }
+
+    /// Helper to populate common date and time variables
+    pub fn create_date_vars(dt: Option<DateTime<Utc>>) -> HashMap<&'static str, String> {
+        let mut map = HashMap::new();
+        let now = dt.unwrap_or_else(Utc::now);
+
+        map.insert("date", now.format("%Y-%m-%d").to_string());
+        map.insert("year", now.format("%Y").to_string());
+        map.insert("month", now.format("%m").to_string());
+        map.insert("day", now.format("%d").to_string());
+        map.insert("time", now.format("%H-%M-%S").to_string());
+        map.insert("hour", now.format("%H").to_string());
+        map.insert("minute", now.format("%M").to_string());
+        map.insert("second", now.format("%S").to_string());
+
+        map
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_filename_template() {
+        let mut vars = FileNameGenerator::create_date_vars(None);
+        vars.insert("channel", "ibai".to_string());
+        vars.insert("title", "Velada del Año IV: Combates".to_string());
+        vars.insert("resolution", "1080p60".to_string());
+        vars.insert("type", "stream".to_string());
+
+        let template = "[{channel}] {date} - {title} [{resolution}]";
+        let filename = FileNameGenerator::generate(template, &vars, "mp4");
+
+        assert!(filename.contains("[ibai]"));
+        assert!(filename.contains("1080p60"));
+        assert!(!filename.contains(':')); // Colon must be sanitized to _
+        assert!(filename.ends_with(".mp4"));
+    }
+
+    #[test]
+    fn test_sanitize_utf8_multibyte_truncation() {
+        let long_title = format!("{}🔥áéíóúñ", "á".repeat(179));
+        let sanitized = FileNameGenerator::sanitize_filename(&long_title);
+        assert!(sanitized.chars().count() <= 180);
+        assert!(!sanitized.is_empty());
+        assert_eq!(FileNameGenerator::sanitize_filename("..."), "archivo");
+    }
+}

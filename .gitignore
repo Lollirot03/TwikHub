@@ -1,0 +1,30 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust & Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Packaged releases & root binaries
+release/
+/*.exe
+/*.msi
+/*.zip
+
+# Large binary (>50MB) - downloaded automatically in CI workflow
+resources/bin/ffmpeg.exe
+resources/bin/ffprobe.exe
+
+# Signing keys & secrets
+*.key
+*.pem
+.env
+.env.*
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
