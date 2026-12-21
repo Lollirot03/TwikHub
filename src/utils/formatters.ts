@@ -22,3 +22,19 @@ export const formatBytes = (bytes: number): string => {
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
 };
+
+export const getFormatFileExt = (fmt?: string): "mp4" | "mov" | "mkv" | "ts" => {
+  if (fmt === "mov" || fmt === "mov_pcm" || fmt === "mov_pcm24") return "mov";
+  if (fmt === "mkv") return "mkv";
+  if (fmt === "ts") return "ts";
+  return "mp4";
+};
+
+export const formatOutputLabel = (fmt?: string): string => {
+  if (fmt === "mov_pcm24") return "MOV PCM 24-bit (Legado)";
+  if (fmt === "mov_pcm") return "MOV PCM 16-bit";
+  if (fmt === "mov") return "MOV (Copy)";
+  if (fmt === "mkv") return "MKV";
+  if (fmt === "ts") return "TS";
+  return "MP4";
+};

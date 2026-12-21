@@ -3,6 +3,7 @@ pub mod chat;
 pub mod daemon;
 pub mod naming;
 pub mod notifications;
+pub mod secrets;
 pub mod storage;
 pub mod web;
 

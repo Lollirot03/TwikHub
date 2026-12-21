@@ -40,6 +40,12 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Typecheck & build frontend
+        run: npm run build
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
       - name: Download FFmpeg, yt-dlp & gallery-dl standalone binaries for Windows bundle
         shell: pwsh
         run: |

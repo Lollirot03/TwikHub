@@ -251,6 +251,40 @@ export interface ToastItem {
   onClick?: () => void;
 }
 
+export interface DownloadModalState {
+  isOpen: boolean;
+  type: "stream" | "vod" | "clip";
+  id: string;
+  title: string;
+  channelLogin: string;
+  channelDisplayName: string;
+  gameName: string;
+  thumbnailUrl: string;
+  durationSeconds: number;
+  createdAt: string;
+  availableQualities: StreamQuality[];
+  selectedQualityUrl: string;
+  selectedResolution: string;
+  outputDir: string;
+  filename: string;
+  suggestedFilename: string;
+  format: OutputFormatOption;
+  stableSync: boolean;
+  cropFromType: "start" | "custom";
+  cropFromH: number;
+  cropFromM: number;
+  cropFromS: number;
+  cropToType: "end" | "custom";
+  cropToH: number;
+  cropToM: number;
+  cropToS: number;
+  downloadChat: boolean;
+  unmuteAudio: boolean;
+  updateTrack: boolean;
+  speedLimitMbS: number;
+  platform?: "twitch" | "kick" | "web";
+}
+
 export interface FilmstripFrame {
   timestamp: number;
   data_url: string;
