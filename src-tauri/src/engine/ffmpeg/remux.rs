@@ -606,8 +606,8 @@ impl FfmpegEngine {
 
     /// Superimposes (burn-in) subtitle chat over video
     pub async fn burn_chat_subtitles(&self, input: &str, subtitle_path: &str, output: &str) -> Result<()> {
-        let sub_escaped = subtitle_path.replace('\\', "/").replace(':', "\\:");
-        let vf = format!("subtitles='{}'", sub_escaped);
+        let sub_escaped = Self::escape_filter_path(subtitle_path);
+        let vf = format!("subtitles={}", sub_escaped);
 
         let mut cmd = self.create_command();
         cmd.arg("-y")

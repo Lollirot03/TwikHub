@@ -1,7 +1,7 @@
 {
   "name": "twikhub",
   "private": true,
-  "version": "1.0.13",
+  "version": "1.0.14",
   "author": "Lollirot03",
   "type": "module",
   "scripts": {

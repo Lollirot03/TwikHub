@@ -436,11 +436,11 @@ impl FfmpegEngine {
         path.replace('\\', "/")
             .replace(':', "\\\\:")
             .replace('\'', "\\\\\\'")
-            .replace(' ', "\\\\ ")
-            .replace('[', "\\\\[")
-            .replace(']', "\\\\]")
-            .replace(',', "\\\\,")
-            .replace(';', "\\\\;")
+            .replace(' ', "\\ ")
+            .replace('[', "\\[")
+            .replace(']', "\\]")
+            .replace(',', "\\,")
+            .replace(';', "\\;")
     }
 
     pub fn resolve_fonts_dir() -> Option<String> {

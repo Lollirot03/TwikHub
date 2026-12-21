@@ -193,6 +193,7 @@ pub struct StorageManager {
     db_path: PathBuf,
     config_lock: parking_lot::Mutex<()>,
     stats_lock: parking_lot::Mutex<()>,
+    history_db_load_failed: std::sync::atomic::AtomicBool,
 }
 
 impl StorageManager {
@@ -202,6 +203,10 @@ impl StorageManager {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("TwikHub");
 
+        Self::with_dir(app_dir)
+    }
+
+    pub fn with_dir(app_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&app_dir);
         let config_path = app_dir.join("config.json");
         let stats_path = app_dir.join("download_stats.json");
@@ -213,6 +218,7 @@ impl StorageManager {
             db_path,
             config_lock: parking_lot::Mutex::new(()),
             stats_lock: parking_lot::Mutex::new(()),
+            history_db_load_failed: std::sync::atomic::AtomicBool::new(false),
         };
         let _ = mgr.init_history_db();
         mgr.migrate_legacy_history_if_needed();
@@ -357,8 +363,14 @@ impl StorageManager {
         };
         if cfg.history.is_empty() {
             match self.load_history_from_db() {
-                Ok(items) => cfg.history = items,
-                Err(e) => eprintln!("[Storage] Error leyendo historial desde SQLite: {}", e),
+                Ok(items) => {
+                    self.history_db_load_failed.store(false, std::sync::atomic::Ordering::SeqCst);
+                    cfg.history = items;
+                }
+                Err(e) => {
+                    self.history_db_load_failed.store(true, std::sync::atomic::Ordering::SeqCst);
+                    eprintln!("[Storage] Error leyendo historial desde SQLite: {}", e);
+                }
             }
         }
         cfg
@@ -366,7 +378,12 @@ impl StorageManager {
 
     pub fn save_config(&self, config: &AppConfig) -> Result<()> {
         let _guard = self.config_lock.lock();
-        self.replace_history_in_db(&config.history)?;
+        let skip_empty_wipe = self.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst)
+            && config.history.is_empty();
+        if !skip_empty_wipe {
+            self.replace_history_in_db(&config.history)?;
+            self.history_db_load_failed.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         let mut disk_cfg = config.clone();
         disk_cfg.history.clear();
         let data = serde_json::to_string_pretty(&disk_cfg)?;
@@ -380,7 +397,12 @@ impl StorageManager {
         let _guard = self.config_lock.lock();
         let mut cfg = self.load_config_unlocked();
         f(&mut cfg);
-        self.replace_history_in_db(&cfg.history)?;
+        let skip_empty_wipe = self.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst)
+            && cfg.history.is_empty();
+        if !skip_empty_wipe {
+            self.replace_history_in_db(&cfg.history)?;
+            self.history_db_load_failed.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         let mut disk_cfg = cfg.clone();
         disk_cfg.history.clear();
         let data = serde_json::to_string_pretty(&disk_cfg)?;
@@ -474,5 +496,53 @@ impl StorageManager {
             let _ = path;
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_or_unreadable_db_does_not_wipe_history_on_save() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_storage_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let mgr = StorageManager::with_dir(dir.clone());
+        let mut cfg = mgr.load_config();
+        cfg.history.push(HistoryItem {
+            id: "hist_1".to_string(),
+            title: "Test Stream".to_string(),
+            file_path: "D:\\Videos\\test.mp4".to_string(),
+            date: "2026-12-21".to_string(),
+            duration_seconds: 120,
+            file_size_bytes: 1024,
+        });
+        mgr.save_config(&cfg).unwrap();
+
+        // Corrupt/replace DB temporarily to simulate read failure
+        let db_backup = dir.join("twikhub.db.bak");
+        fs::rename(&mgr.db_path, &db_backup).unwrap();
+        fs::write(&mgr.db_path, b"not a sqlite database").unwrap();
+
+        let degraded = mgr.load_config();
+        assert!(degraded.history.is_empty());
+        assert!(mgr.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst));
+
+        // Saving config while DB read failed must NOT wipe the restored DB
+        let _ = mgr.save_config(&degraded);
+
+        // Restore real DB and verify row is still intact
+        fs::remove_file(&mgr.db_path).unwrap();
+        fs::rename(&db_backup, &mgr.db_path).unwrap();
+        let recovered = mgr.load_config();
+        assert_eq!(recovered.history.len(), 1);
+        assert_eq!(recovered.history[0].id, "hist_1");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -177,6 +177,7 @@ pub async fn proxy_media_bytes(
 pub async fn download_direct_image(
     url: String,
     output_path: String,
+    state: State<'_, AppState>,
 ) -> Result<String, String> {
     let parsed_url = is_safe_public_http_url_async(&url).await?;
     let trimmed_out = output_path.trim();
@@ -197,6 +198,26 @@ pub async fn download_direct_image(
         .to_ascii_lowercase();
     if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") {
         return Err("Solo se permiten extensiones de imagen (jpg, jpeg, png, webp, gif)".to_string());
+    }
+    let cfg = state.storage.load_config();
+    let allowed_roots: Vec<std::path::PathBuf> = [
+        Some(&cfg.download_dir),
+        cfg.web_download_dir.as_ref(),
+        cfg.vod_download_dir.as_ref(),
+        cfg.clip_download_dir.as_ref(),
+        cfg.stream_download_dir.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|d| !d.trim().is_empty())
+    .filter_map(|d| std::fs::canonicalize(d).ok())
+    .collect();
+    let out_parent = out_p
+        .parent()
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .ok_or_else(|| "La carpeta de salida no existe".to_string())?;
+    if !allowed_roots.iter().any(|root| out_parent.starts_with(root)) {
+        return Err("La ruta de salida debe estar dentro de una carpeta de descargas configurada".to_string());
     }
     ChatEngine::save_thumbnail(parsed_url.as_str(), trimmed_out)
         .await

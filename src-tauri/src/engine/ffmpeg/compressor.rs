@@ -78,13 +78,6 @@ impl FfmpegEngine {
             already_highly_compressed,
         })
     }
-    fn escape_ffmpeg_filter_path(path: &str) -> String {
-        path.replace('\\', "/")
-            .replace(':', "\\:")
-            .replace('\'', "\\'")
-            .replace('[', "\\[")
-            .replace(']', "\\]")
-    }
 
     fn build_compress_vf_with_fps(opts: &CompressAdvancedOptions, source_fps: f64) -> Option<String> {
         let mut filters: Vec<String> = Vec::new();
@@ -202,11 +195,11 @@ impl FfmpegEngine {
             if let Some(ref sub_p) = opts.subtitle_path {
                 let trimmed = sub_p.trim();
                 if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
-                    let escaped = Self::escape_ffmpeg_filter_path(trimmed);
+                    let escaped = Self::escape_filter_path(trimmed);
                     if trimmed.to_lowercase().ends_with(".ass") || trimmed.to_lowercase().ends_with(".ssa") {
-                        filters.push(format!("ass='{}'", escaped));
+                        filters.push(format!("ass={}", escaped));
                     } else {
-                        filters.push(format!("subtitles='{}'", escaped));
+                        filters.push(format!("subtitles={}", escaped));
                     }
                 }
             }

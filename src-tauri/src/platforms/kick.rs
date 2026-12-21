@@ -144,6 +144,16 @@ impl KickClient {
 
     /// Invokes the native Windows curl.exe using SChannel TLS to seamlessly bypass Cloudflare bot checks
     async fn fetch_text(url: &str) -> Result<String> {
+        let trimmed = url.trim();
+        let parsed = url::Url::parse(trimmed).map_err(|_| anyhow!("URL de Kick inválida"))?;
+        if parsed.scheme() != "https" {
+            return Err(anyhow!("Solo se permiten peticiones HTTPS a Kick"));
+        }
+        let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+        if host != "kick.com" && !host.ends_with(".kick.com") {
+            return Err(anyhow!("Host no permitido para petición Kick: {}", host));
+        }
+
         let mut cmd = tokio::process::Command::new("curl.exe");
         cmd.kill_on_drop(true);
         #[cfg(windows)]
@@ -153,6 +163,7 @@ impl KickClient {
             .arg("-4")
             .arg("-s")
             .arg("-L")
+            .arg("--max-redirs").arg("5")
             .arg("--connect-timeout").arg("4")
             .arg("--max-time").arg("10")
             .arg("-w").arg("\n__TWIK_HTTP_STATUS__:%{http_code}")
@@ -160,7 +171,8 @@ impl KickClient {
             .arg("-H").arg("Accept: application/json, text/plain, */*")
             .arg("-H").arg("Referer: https://kick.com/")
             .arg("-H").arg("Origin: https://kick.com")
-            .arg(url)
+            .arg("--")
+            .arg(parsed.as_str())
             .output()
             .await
             .map_err(|e| anyhow!("Error al ejecutar curl para Kick: {}", e))?;

@@ -1173,7 +1173,7 @@ impl FfmpegEngine {
             let border_w = ((tlayer.border_width as f64) * (cw as f64 / 1080.0)).round() as u32;
 
             let mut dt_opts = vec![
-                format!("text='{}'", safe_text),
+                format!("text={}:expansion=none", safe_text),
                 font_arg,
                 format!("fontcolor={}", font_col),
                 format!("fontsize={}", scaled_fs),
@@ -1221,7 +1221,7 @@ impl FfmpegEngine {
                 };
                 let escaped_ass = Self::escape_filter_path(&effective_ass);
                 let next_comp = format!("comp_{}", step_counter);
-                filter_parts.push(format!("[{}]subtitles='{}'[{}]", cur_tag, escaped_ass, next_comp));
+                filter_parts.push(format!("[{}]subtitles={}[{}]", cur_tag, escaped_ass, next_comp));
                 cur_tag = next_comp;
             }
         } else if let Some(ref sub) = p.subtitle_text {
@@ -1236,7 +1236,7 @@ impl FfmpegEngine {
                 };
                 let next_comp = format!("comp_{}", step_counter);
                 filter_parts.push(format!(
-                    "[{}]drawtext=text='{}':fontcolor={}:fontsize=44:borderw=5:bordercolor=black:x=(w-text_w)/2:y={}[{}]",
+                    "[{}]drawtext=text={}:expansion=none:fontcolor={}:fontsize=44:borderw=5:bordercolor=black:x=(w-text_w)/2:y={}[{}]",
                     cur_tag, safe_sub, font_col, sub_y, next_comp
                 ));
                 cur_tag = next_comp;

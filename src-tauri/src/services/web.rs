@@ -103,15 +103,17 @@ impl WebEngine {
 
     fn find_binary(name: &str) -> Option<PathBuf> {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf()));
-        let mut candidates = vec![
-            PathBuf::from("resources").join("bin").join(name),
-            PathBuf::from("../resources").join("bin").join(name),
-        ];
+        let mut candidates = Vec::new();
         if let Some(ref d) = exe_dir {
             candidates.push(d.join("resources").join("bin").join(name));
             candidates.push(d.join("_up_").join("resources").join("bin").join(name));
             candidates.push(d.join("bin").join(name));
             candidates.push(d.join(name));
+        }
+        #[cfg(debug_assertions)]
+        {
+            candidates.push(PathBuf::from("resources").join("bin").join(name));
+            candidates.push(PathBuf::from("../resources").join("bin").join(name));
         }
 
         for c in candidates {

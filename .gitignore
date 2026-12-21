@@ -28,3 +28,6 @@ resources/bin/ffprobe.exe
 *.log
 .DS_Store
 Thumbs.db
+
+# Local audit reports
+auditoria/

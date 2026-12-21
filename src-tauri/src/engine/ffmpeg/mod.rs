@@ -732,14 +732,17 @@ impl FfmpegEngine {
             }
         }
 
-        let cwd_candidates = [
-            PathBuf::from("resources/bin/ffmpeg.exe"),
-            PathBuf::from("../resources/bin/ffmpeg.exe"),
-            PathBuf::from("bin/ffmpeg.exe"),
-        ];
-        for c in &cwd_candidates {
-            if c.exists() {
-                return Ok(c.clone());
+        #[cfg(debug_assertions)]
+        {
+            let cwd_candidates = [
+                PathBuf::from("resources/bin/ffmpeg.exe"),
+                PathBuf::from("../resources/bin/ffmpeg.exe"),
+                PathBuf::from("bin/ffmpeg.exe"),
+            ];
+            for c in &cwd_candidates {
+                if c.exists() {
+                    return Ok(c.clone());
+                }
             }
         }
 
@@ -822,5 +825,97 @@ mod tests {
         assert!(args.iter().any(|a| a.contains("loudnorm=I=-14.0")));
         assert!(args.contains(&"aac".to_string()));
         assert!(!args.contains(&"copy".to_string()));
+    }
+
+    #[test]
+    fn real_ffmpeg_handles_all_special_subtitle_paths_and_drawtext() {
+        let engine = FfmpegEngine::new();
+        let ffmpeg_path = engine.get_path();
+        if !ffmpeg_path.exists() {
+            // In CI before binary download step, fallback to repo resources/bin if present
+            return;
+        }
+
+        let base = std::env::temp_dir().join(format!(
+            "twikhub_ff_esc_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+
+        let ass_content = "[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Test";
+
+        let path_cases = [
+            ("with spaces", "sub file.ass"),
+            ("O'Brien", "sub's.ass"),
+            ("dir[1]", "clip[0].ass"),
+            ("a,b;c", "sub,1;2.ass"),
+            ("O'Brien [1], a;b", "test's [2],3;4.ass"),
+        ];
+
+        for (sub_dir, file_name) in path_cases {
+            let d = base.join(sub_dir);
+            std::fs::create_dir_all(&d).unwrap();
+            let fp = d.join(file_name);
+            std::fs::write(&fp, ass_content).unwrap();
+            let escaped = FfmpegEngine::escape_filter_path(&fp.to_string_lossy());
+
+            for filter_name in ["subtitles", "ass"] {
+                let mut cmd = std::process::Command::new(ffmpeg_path);
+                cmd.args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=320x240:d=0.1",
+                    "-vf",
+                    &format!("{}={}", filter_name, escaped),
+                    "-f",
+                    "null",
+                    if cfg!(windows) { "NUL" } else { "/dev/null" },
+                ]);
+                let out = cmd.output().unwrap();
+                assert!(
+                    out.status.success(),
+                    "FFmpeg {} failed for path {:?} (escaped: {}): {}",
+                    filter_name,
+                    fp,
+                    escaped,
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
+
+        for text in ["O'Brien 100%: live", "[clip], a;b \\ c", "Hola\nMundo 🔥"] {
+            let safe = FfmpegEngine::escape_drawtext_value(text);
+            let mut cmd = std::process::Command::new(ffmpeg_path);
+            cmd.args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=320x240:d=0.1",
+                "-vf",
+                &format!("drawtext=text={}:expansion=none:fontcolor=white", safe),
+                "-f",
+                "null",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            ]);
+            let out = cmd.output().unwrap();
+            assert!(
+                out.status.success(),
+                "FFmpeg drawtext failed for {:?}: {}",
+                text,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
