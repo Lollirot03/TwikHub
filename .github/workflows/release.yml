@@ -48,6 +48,8 @@ jobs:
 
       - name: Download FFmpeg, yt-dlp & gallery-dl standalone binaries for Windows bundle
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force -Path resources/bin | Out-Null
           $zipPath = "$env:TEMP\ffmpeg-essentials.zip"
@@ -57,7 +59,12 @@ jobs:
           $ffmpegExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
           Copy-Item $ffmpegExe.FullName "resources/bin/ffmpeg.exe" -Force
           Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "resources/bin/yt-dlp.exe"
-          Invoke-WebRequest -Uri "https://github.com/mikf/gallery-dl/releases/latest/download/gallery-dl.exe" -OutFile "resources/bin/gallery-dl.exe"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "TwikHub-Release-CI" }
+          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30" -Headers $headers
+          $gdlAsset = $releases | ForEach-Object { $_.assets } | Where-Object { $_.name -eq "gallery-dl.exe" } | Select-Object -First 1
+          $gdlUrl = if ($gdlAsset) { $gdlAsset.browser_download_url } else { "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/gallery-dl.exe" }
+          Write-Host "Downloading gallery-dl from: $gdlUrl"
+          Invoke-WebRequest -Uri $gdlUrl -OutFile "resources/bin/gallery-dl.exe"
 
       - name: Build and publish Tauri release (NSIS, MSI, Updater & latest.json)
         uses: tauri-apps/tauri-action@v0
