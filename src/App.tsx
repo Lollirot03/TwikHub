@@ -9,27 +9,39 @@ import { AiSubtitleModal, PRESET_STYLES, SubtitleStyleConfig } from "./component
 import type { BatchPreviewState } from "./components/BatchPreviewModal";
 import { ContextMenu } from "./components/ContextMenu";
 import type { CustomCompressRequest, VideoCompressionAnalysis } from "./components/CompressModal";
-import {
+import type {
   CompressCustomPreset,
   CompressOutputNameTemplate,
-  CompressorTab,
   CompressQueueJob,
   QuickPresetId,
 } from "./components/CompressorTab";
 import { CommandPalette, CommandPaletteItem } from "./components/CommandPalette";
-import { FollowingTab } from "./components/FollowingTab";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { KickLiveThumb } from "./components/KickLiveThumb";
 import type { NativeMediaEntry, NativePlayerState } from "./components/NativePlayerModal";
 import { InlineLivePlayer } from "./components/InlineLivePlayer";
 import { pickBestQualityUrl, sortQualitiesDesc } from "./components/CustomVideoSurface";
 import { ToastContainer } from "./components/ToastContainer";
-import { WebDownloadModal } from "./components/WebDownloadModal";
-import { DownloadModal } from "./components/DownloadModal";
-import { SettingsTab } from "./components/SettingsTab";
-import { QueueTab } from "./components/QueueTab";
 import { useToast } from "./hooks/useToast";
 
+const CompressorTab = lazy(() =>
+  import("./components/CompressorTab").then((m) => ({ default: m.CompressorTab }))
+);
+const FollowingTab = lazy(() =>
+  import("./components/FollowingTab").then((m) => ({ default: m.FollowingTab }))
+);
+const SettingsTab = lazy(() =>
+  import("./components/SettingsTab").then((m) => ({ default: m.SettingsTab }))
+);
+const QueueTab = lazy(() =>
+  import("./components/QueueTab").then((m) => ({ default: m.QueueTab }))
+);
+const DownloadModal = lazy(() =>
+  import("./components/DownloadModal").then((m) => ({ default: m.DownloadModal }))
+);
+const WebDownloadModal = lazy(() =>
+  import("./components/WebDownloadModal").then((m) => ({ default: m.WebDownloadModal }))
+);
 const BatchPreviewModal = lazy(() =>
   import("./components/BatchPreviewModal").then((m) => ({ default: m.BatchPreviewModal }))
 );
@@ -45,8 +57,13 @@ const NativePlayerModal = lazy(() =>
 const StatsModal = lazy(() =>
   import("./components/StatsModal").then((m) => ({ default: m.StatsModal }))
 );
-import { StudioCanvas, StudioSelection } from "./components/studio/StudioCanvas";
-import { StudioInspector } from "./components/studio/StudioInspector";
+import type { StudioSelection } from "./components/studio/StudioCanvas";
+const StudioCanvas = lazy(() =>
+  import("./components/studio/StudioCanvas").then((m) => ({ default: m.StudioCanvas }))
+);
+const StudioInspector = lazy(() =>
+  import("./components/studio/StudioInspector").then((m) => ({ default: m.StudioInspector }))
+);
 import { renderTextLayerExportPngBase64 } from "./components/studio/textRenderer";
 import {
   buildPresetComposition,
@@ -6163,7 +6180,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.11</span>
+                  <span>TwikHub v1.0.12</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -6290,6 +6307,7 @@ pushRecentSearch(raw);
         )}
 
         <div className="content-body">
+          <Suspense fallback={<div style={{ padding: "24px", color: "var(--text-muted)", fontSize: "13px" }}>Cargando módulo...</div>}>
           {clipboardPrompt && (
             <div
               style={{
@@ -10215,9 +10233,11 @@ pushRecentSearch(raw);
               showToast={showToast}
             />
           )}
+          </Suspense>
         </div>
       </main>
 
+      <Suspense fallback={null}>
       {/* ========================================================================= */}
       {/* ADVANCED VOD / STREAM DOWNLOAD MODAL                                      */}
       {/* ========================================================================= */}
@@ -10277,6 +10297,7 @@ pushRecentSearch(raw);
         onConfirm={handleConfirmWebDownloadAdvanced}
         showToast={showToast}
       />
+      </Suspense>
 
       {/* Custom Context Menu on Saved Items */}
       <ContextMenu

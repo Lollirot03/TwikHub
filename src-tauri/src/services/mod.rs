@@ -1,4 +1,5 @@
 pub mod account;
+pub mod browser_cookies;
 pub mod chat;
 pub mod daemon;
 pub mod naming;

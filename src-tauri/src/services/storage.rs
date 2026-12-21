@@ -190,6 +190,7 @@ impl Default for AppConfig {
 pub struct StorageManager {
     config_path: PathBuf,
     stats_path: PathBuf,
+    db_path: PathBuf,
     config_lock: parking_lot::Mutex<()>,
     stats_lock: parking_lot::Mutex<()>,
 }
@@ -204,13 +205,100 @@ impl StorageManager {
         let _ = fs::create_dir_all(&app_dir);
         let config_path = app_dir.join("config.json");
         let stats_path = app_dir.join("download_stats.json");
+        let db_path = app_dir.join("twikhub.db");
 
-        Self {
+        let mgr = Self {
             config_path,
             stats_path,
+            db_path,
             config_lock: parking_lot::Mutex::new(()),
             stats_lock: parking_lot::Mutex::new(()),
+        };
+        let _ = mgr.init_history_db();
+        mgr.migrate_legacy_history_if_needed();
+        mgr
+    }
+
+    fn init_history_db(&self) -> Result<()> {
+        let conn = rusqlite::Connection::open(&self.db_path)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS history (
+                position INTEGER NOT NULL,
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                date TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL,
+                file_size_bytes INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_history_position ON history(position);",
+        )?;
+        Ok(())
+    }
+
+    fn migrate_legacy_history_if_needed(&self) {
+        let _guard = self.config_lock.lock();
+        if let Ok(data) = fs::read_to_string(&self.config_path) {
+            if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&data) {
+                if !cfg.history.is_empty() {
+                    if self.replace_history_in_db(&cfg.history).is_ok() {
+                        cfg.history.clear();
+                        if let Ok(cleaned) = serde_json::to_string_pretty(&cfg) {
+                            let _ = Self::write_atomic(&self.config_path, &cleaned);
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    fn load_history_from_db(&self) -> Vec<HistoryItem> {
+        let Ok(conn) = rusqlite::Connection::open(&self.db_path) else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, title, file_path, date, duration_seconds, file_size_bytes FROM history ORDER BY position ASC",
+        ) else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([], |row| {
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                file_path: row.get(2)?,
+                date: row.get(3)?,
+                duration_seconds: row.get::<_, i64>(4).unwrap_or(0).max(0) as u64,
+                file_size_bytes: row.get::<_, i64>(5).unwrap_or(0).max(0) as u64,
+            })
+        }) else {
+            return Vec::new();
+        };
+        rows.filter_map(|r| r.ok()).collect()
+    }
+
+    fn replace_history_in_db(&self, items: &[HistoryItem]) -> Result<()> {
+        let mut conn = rusqlite::Connection::open(&self.db_path)?;
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM history", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO history (position, id, title, file_path, date, duration_seconds, file_size_bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for (idx, item) in items.iter().enumerate() {
+                stmt.execute(rusqlite::params![
+                    idx as i64,
+                    item.id,
+                    item.title,
+                    item.file_path,
+                    item.date,
+                    item.duration_seconds as i64,
+                    item.file_size_bytes as i64,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     fn write_atomic(path: &PathBuf, data: &str) -> Result<()> {
@@ -233,9 +321,9 @@ impl StorageManager {
     }
 
     fn load_config_unlocked(&self) -> AppConfig {
-        if let Ok(data) = fs::read_to_string(&self.config_path) {
+        let mut cfg = if let Ok(data) = fs::read_to_string(&self.config_path) {
             match serde_json::from_str::<AppConfig>(&data) {
-                Ok(cfg) => return cfg,
+                Ok(parsed) => parsed,
                 Err(e) => {
                     eprintln!("[Storage] Error leyendo config.json ({}): respaldando antes de usar default", e);
                     let ts = std::time::SystemTime::now()
@@ -244,15 +332,24 @@ impl StorageManager {
                         .unwrap_or(0);
                     let backup = self.config_path.with_extension(format!("corrupt.{}.json", ts));
                     let _ = fs::copy(&self.config_path, backup);
+                    AppConfig::default()
                 }
             }
+        } else {
+            AppConfig::default()
+        };
+        if cfg.history.is_empty() {
+            cfg.history = self.load_history_from_db();
         }
-        AppConfig::default()
+        cfg
     }
 
     pub fn save_config(&self, config: &AppConfig) -> Result<()> {
         let _guard = self.config_lock.lock();
-        let data = serde_json::to_string_pretty(config)?;
+        self.replace_history_in_db(&config.history)?;
+        let mut disk_cfg = config.clone();
+        disk_cfg.history.clear();
+        let data = serde_json::to_string_pretty(&disk_cfg)?;
         Self::write_atomic(&self.config_path, &data)
     }
 
@@ -263,7 +360,10 @@ impl StorageManager {
         let _guard = self.config_lock.lock();
         let mut cfg = self.load_config_unlocked();
         f(&mut cfg);
-        let data = serde_json::to_string_pretty(&cfg)?;
+        self.replace_history_in_db(&cfg.history)?;
+        let mut disk_cfg = cfg.clone();
+        disk_cfg.history.clear();
+        let data = serde_json::to_string_pretty(&disk_cfg)?;
         Self::write_atomic(&self.config_path, &data)?;
         Ok(cfg)
     }

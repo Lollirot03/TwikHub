@@ -278,6 +278,36 @@ impl DaemonManager {
         self.targets.lock().await.clone()
     }
 
+    pub fn has_active_recordings(&self) -> bool {
+        !self.active_cancellations.lock().is_empty()
+    }
+
+    /// Signals all active daemon recordings to stop cleanly and save, then waits up to
+    /// `timeout_secs` for their FFmpeg/HLS pipelines to finalize before process exit.
+    pub async fn stop_all_recordings_gracefully(&self, timeout_secs: u64) {
+        let has_active = {
+            let map = self.active_cancellations.lock();
+            if map.is_empty() {
+                false
+            } else {
+                for ctrl in map.values() {
+                    ctrl.stop_and_save_token.store(true, Ordering::SeqCst);
+                }
+                true
+            }
+        };
+        if !has_active {
+            return;
+        }
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+        while tokio::time::Instant::now() < deadline {
+            if self.active_cancellations.lock().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        }
+    }
+
     /// Sends rich embeds to Discord Webhooks with bounded timeout
     pub async fn send_discord_notification(
         webhook_url: &str,
@@ -1134,7 +1164,7 @@ impl DaemonManager {
         updated_list
     }
 
-    /// Background 24/7 surveillance loop
+    /// Background 24/7 surveillance loop with adaptive polling backoff
     pub fn start_loop(self: Arc<Self>, _default_save_dir: String, app_handle: Option<AppHandle>) {
         let is_running_arc = self.is_running.clone();
         let this = self.clone();
@@ -1143,10 +1173,29 @@ impl DaemonManager {
             if let Some(ref handle) = app_handle {
                 this.set_app_handle(handle.clone()).await;
             }
+            let mut idle_cycles: u32 = 0;
             while is_running_arc.load(Ordering::Relaxed) {
                 let active_dir = this.get_save_dir().await;
-                this.check_all_targets(&active_dir, app_handle.as_ref()).await;
-                tokio::time::sleep(Duration::from_secs(25)).await;
+                let updated = this.check_all_targets(&active_dir, app_handle.as_ref()).await;
+                let any_live_or_recording = updated.iter().any(|t| t.enabled && t.is_recording);
+                let has_enabled = updated.iter().any(|t| t.enabled);
+                let sleep_secs = if any_live_or_recording {
+                    idle_cycles = 0;
+                    25
+                } else if !has_enabled {
+                    idle_cycles = 0;
+                    60
+                } else {
+                    idle_cycles = idle_cycles.saturating_add(1);
+                    // Adaptive backoff: 25s for the first 3 idle checks, then 35s -> 45s -> 55s max
+                    match idle_cycles {
+                        0..=3 => 25,
+                        4..=7 => 35,
+                        8..=12 => 45,
+                        _ => 55,
+                    }
+                };
+                tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
             }
         });
     }

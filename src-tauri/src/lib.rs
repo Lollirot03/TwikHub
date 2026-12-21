@@ -85,6 +85,34 @@ pub(crate) fn sync_global_limit_to_active(state: &AppState, limit_mb_s: Option<f
     state.daemon.update_global_speed_limit(normalized);
 }
 
+fn graceful_shutdown(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let has_active_dl = {
+        let active = state.active_downloads.lock();
+        for handle in active.values() {
+            handle.stop_and_save_token.store(true, Ordering::SeqCst);
+        }
+        !active.is_empty()
+    };
+    let daemon = state.daemon.clone();
+    let app_c = app.clone();
+    if !has_active_dl && !daemon.has_active_recordings() {
+        app.exit(0);
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        daemon.stop_all_recordings_gracefully(12).await;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+        while tokio::time::Instant::now() < deadline {
+            if app_c.state::<AppState>().active_downloads.lock().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        }
+        app_c.exit(0);
+    });
+}
+
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -177,14 +205,7 @@ pub fn run() {
                                 });
                             }
                             "tray_quit" => {
-                                let state = app.state::<AppState>();
-                                {
-                                    let active = state.active_downloads.lock();
-                                    for handle in active.values() {
-                                        handle.cancel_token.store(true, std::sync::atomic::Ordering::SeqCst);
-                                    }
-                                }
-                                app.exit(0);
+                                graceful_shutdown(app);
                             }
                             _ => {}
                         })
@@ -217,6 +238,10 @@ pub fn run() {
                     if cfg.close_to_tray {
                         api.prevent_close();
                         let _ = window.hide();
+                    } else if !state.active_downloads.lock().is_empty() || state.daemon.has_active_recordings() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        graceful_shutdown(window.app_handle());
                     }
                 }
             }

@@ -399,7 +399,12 @@ impl WebEngine {
         if !output_path.contains("%(") {
             cmd.arg("--no-playlist").arg("--playlist-items").arg("1");
         }
-        cmd.arg("--ffmpeg-location").arg(&self.ffmpeg_path);
+        let ffmpeg_loc = self
+            .ffmpeg_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(&self.ffmpeg_path);
+        cmd.arg("--ffmpeg-location").arg(ffmpeg_loc);
         cmd.arg("-o").arg(output_path);
 
         if let Some(mb_s) = speed_limit_mbps {
@@ -540,7 +545,12 @@ impl WebEngine {
         if !opts.output_path.contains("%(") {
             cmd.arg("--no-playlist").arg("--playlist-items").arg("1");
         }
-        cmd.arg("--ffmpeg-location").arg(&self.ffmpeg_path);
+        let ffmpeg_loc = self
+            .ffmpeg_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(&self.ffmpeg_path);
+        cmd.arg("--ffmpeg-location").arg(ffmpeg_loc);
         cmd.arg("-o").arg(&opts.output_path);
 
         if let Some(mb_s) = speed_limit_mbps {

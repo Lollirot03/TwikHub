@@ -23,15 +23,18 @@ pub fn find_script_path(script_name: &str) -> Option<std::path::PathBuf> {
             }
         }
     }
-    let cwd_candidates = [
-        std::path::PathBuf::from("scripts").join(script_name),
-        std::path::PathBuf::from("../scripts").join(script_name),
-        std::path::PathBuf::from("src-tauri/scripts").join(script_name),
-        std::path::PathBuf::from(script_name),
-    ];
-    for c in &cwd_candidates {
-        if c.exists() {
-            return Some(c.clone());
+    #[cfg(debug_assertions)]
+    {
+        let cwd_candidates = [
+            std::path::PathBuf::from("scripts").join(script_name),
+            std::path::PathBuf::from("../scripts").join(script_name),
+            std::path::PathBuf::from("src-tauri/scripts").join(script_name),
+            std::path::PathBuf::from(script_name),
+        ];
+        for c in &cwd_candidates {
+            if c.exists() {
+                return Some(c.clone());
+            }
         }
     }
     None
@@ -71,6 +74,7 @@ pub async fn find_python_binary() -> String {
     // Priority pass: Check which Python actually has faster_whisper installed
     for p in &candidates {
         let mut cmd = tokio::process::Command::new(p);
+        cmd.current_dir(std::env::temp_dir());
         cmd.kill_on_drop(true);
         cmd.args(["-c", "import faster_whisper"]);
         #[cfg(windows)]
@@ -86,6 +90,7 @@ pub async fn find_python_binary() -> String {
     // Fallback pass: Any working Python installation
     for p in &candidates {
         let mut cmd = tokio::process::Command::new(p);
+        cmd.current_dir(std::env::temp_dir());
         cmd.kill_on_drop(true);
         cmd.arg("--version");
         #[cfg(windows)]

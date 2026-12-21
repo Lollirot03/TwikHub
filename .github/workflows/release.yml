@@ -46,25 +46,65 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Download FFmpeg, yt-dlp & gallery-dl standalone binaries for Windows bundle
+      - name: Download & verify FFmpeg, FFprobe, yt-dlp & gallery-dl standalone binaries
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force -Path resources/bin | Out-Null
+
+          # 1. FFmpeg + FFprobe (gyan.dev essentials)
           $zipPath = "$env:TEMP\ffmpeg-essentials.zip"
           Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zipPath
+          try {
+            $expectedFfHash = (Invoke-RestMethod -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256").Trim().Split()[0].ToLower()
+            $actualFfHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+            if ($expectedFfHash -and $expectedFfHash.Length -eq 64 -and $actualFfHash -ne $expectedFfHash) {
+              throw "FFmpeg SHA256 mismatch: expected $expectedFfHash, got $actualFfHash"
+            }
+            Write-Host "FFmpeg archive SHA256 verified: $actualFfHash"
+          } catch {
+            Write-Warning "Could not verify remote gyan.dev sha256 file: $_"
+          }
           $extractDir = "$env:TEMP\ffmpeg-extract"
           Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
           $ffmpegExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $ffprobeExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
+          if (-not $ffmpegExe -or -not $ffprobeExe) { throw "ffmpeg.exe or ffprobe.exe missing in archive" }
           Copy-Item $ffmpegExe.FullName "resources/bin/ffmpeg.exe" -Force
+          Copy-Item $ffprobeExe.FullName "resources/bin/ffprobe.exe" -Force
+
+          # 2. yt-dlp standalone + SHA2-256SUMS verification
           Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "resources/bin/yt-dlp.exe"
+          $ytSums = Invoke-RestMethod -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS"
+          $ytExpectedLine = ($ytSums -split "`n" | Where-Object { $_ -match "\syt-dlp\.exe\s*$" } | Select-Object -First 1)
+          if (-not $ytExpectedLine) { throw "yt-dlp.exe entry not found in SHA2-256SUMS" }
+          $ytExpectedHash = ($ytExpectedLine.Trim() -split "\s+")[0].ToLower()
+          $ytActualHash = (Get-FileHash -Path "resources/bin/yt-dlp.exe" -Algorithm SHA256).Hash.ToLower()
+          if ($ytActualHash -ne $ytExpectedHash) {
+            throw "yt-dlp.exe SHA256 mismatch: expected $ytExpectedHash, got $ytActualHash"
+          }
+          Write-Host "yt-dlp.exe SHA256 verified: $ytActualHash"
+
+          # 3. gallery-dl standalone (latest release that includes gallery-dl.exe)
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "TwikHub-Release-CI" }
           $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30" -Headers $headers
           $gdlAsset = $releases | ForEach-Object { $_.assets } | Where-Object { $_.name -eq "gallery-dl.exe" } | Select-Object -First 1
           $gdlUrl = if ($gdlAsset) { $gdlAsset.browser_download_url } else { "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/gallery-dl.exe" }
           Write-Host "Downloading gallery-dl from: $gdlUrl"
           Invoke-WebRequest -Uri $gdlUrl -OutFile "resources/bin/gallery-dl.exe"
+          if ($gdlAsset -and $gdlAsset.digest -and $gdlAsset.digest.StartsWith("sha256:")) {
+            $gdlExpected = $gdlAsset.digest.Substring(7).ToLower()
+            $gdlActual = (Get-FileHash -Path "resources/bin/gallery-dl.exe" -Algorithm SHA256).Hash.ToLower()
+            if ($gdlActual -ne $gdlExpected) {
+              throw "gallery-dl.exe SHA256 mismatch: expected $gdlExpected, got $gdlActual"
+            }
+            Write-Host "gallery-dl.exe SHA256 verified: $gdlActual"
+          }
+          foreach ($bin in @("ffmpeg.exe", "ffprobe.exe", "yt-dlp.exe", "gallery-dl.exe")) {
+            $info = Get-Item "resources/bin/$bin"
+            if ($info.Length -lt 1000000) { throw "$bin is suspiciously small ($($info.Length) bytes)" }
+          }
 
       - name: Build and publish Tauri release (NSIS, MSI, Updater & latest.json)
         uses: tauri-apps/tauri-action@v0

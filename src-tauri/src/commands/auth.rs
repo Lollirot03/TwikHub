@@ -1,4 +1,3 @@
-use crate::commands::downloads::{find_python_binary, find_script_path};
 use crate::platforms::TwitchClient;
 use crate::services::{
     self, AccountManager,
@@ -172,7 +171,7 @@ pub async fn open_twitch_internal_login(app_handle: AppHandle) -> Result<(), Str
     "#;
 
     let app_handle_nav = app_handle.clone();
-    let window = WebviewWindowBuilder::new(&app_handle, "twitch-login", login_url)
+    let _window = WebviewWindowBuilder::new(&app_handle, "twitch-login", login_url)
         .title("Iniciar sesión en Twitch - TwikHub")
         .inner_size(520.0, 740.0)
         .center()
@@ -197,12 +196,19 @@ pub async fn open_twitch_internal_login(app_handle: AppHandle) -> Result<(), Str
             } else if url_str.contains("twitch.tv") && !url_str.contains("/login") && !url_str.contains("/passport") {
                 // User may have just logged in and landed on twitch.tv home or channel
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(1200)).await;
-                    let state = app.state::<AppState>();
-                    if let Ok(account) = detect_browser_twitch_cookie("webview".to_string(), app.clone(), state).await {
-                        let _ = app.emit("twitch-login-success", &account);
-                        if let Some(w) = app.get_webview_window("twitch-login") {
-                            let _ = w.close();
+                    tokio::time::sleep(tokio::time::Duration::from_millis(900)).await;
+                    if let Some(w) = app.get_webview_window("twitch-login") {
+                        if let Ok(parsed_url) = "https://www.twitch.tv".parse() {
+                            if let Ok(cookies) = w.cookies_for_url(parsed_url) {
+                                if let Some(auth_cookie) = cookies.into_iter().find(|c| c.name() == "auth-token" && c.value().len() >= 20) {
+                                    let token = auth_cookie.value().to_string();
+                                    let state = app.state::<AppState>();
+                                    if let Ok(account) = login_twitch_token(token, app.clone(), state).await {
+                                        let _ = app.emit("twitch-login-success", &account);
+                                        let _ = w.close();
+                                    }
+                                }
+                            }
                         }
                     }
                 });
@@ -212,34 +218,27 @@ pub async fn open_twitch_internal_login(app_handle: AppHandle) -> Result<(), Str
         .build()
         .map_err(|e| e.to_string())?;
 
-    let app_close = app_handle.clone();
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::Destroyed = event {
-            let app = app_close.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                let state = app.state::<AppState>();
-                if let Ok(account) = detect_browser_twitch_cookie("webview".to_string(), app.clone(), state).await {
-                    let _ = app.emit("twitch-login-success", &account);
-                }
-            });
-        }
-    });
-
     let app_poll = app_handle.clone();
     tauri::async_runtime::spawn(async move {
+        let parsed_url: url::Url = match "https://www.twitch.tv".parse() {
+            Ok(u) => u,
+            Err(_) => return,
+        };
         for _ in 0..120 {
             tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
-            if app_poll.get_webview_window("twitch-login").is_none() {
+            let Some(w) = app_poll.get_webview_window("twitch-login") else {
                 break;
-            }
-            let state = app_poll.state::<AppState>();
-            if let Ok(account) = detect_browser_twitch_cookie("webview".to_string(), app_poll.clone(), state).await {
-                let _ = app_poll.emit("twitch-login-success", &account);
-                if let Some(w) = app_poll.get_webview_window("twitch-login") {
-                    let _ = w.close();
+            };
+            if let Ok(cookies) = w.cookies_for_url(parsed_url.clone()) {
+                if let Some(auth_cookie) = cookies.into_iter().find(|c| c.name() == "auth-token" && c.value().len() >= 20) {
+                    let token = auth_cookie.value().to_string();
+                    let state = app_poll.state::<AppState>();
+                    if let Ok(account) = login_twitch_token(token, app_poll.clone(), state).await {
+                        let _ = app_poll.emit("twitch-login-success", &account);
+                        let _ = w.close();
+                        break;
+                    }
                 }
-                break;
             }
         }
     });
@@ -258,36 +257,14 @@ pub async fn detect_browser_twitch_cookie(
         return auto_detect_twitch_cookie(app_handle, state).await;
     }
 
-    let script_path = find_script_path("extract_browser_cookie.py")
-        .ok_or_else(|| "No se encontró el script extract_browser_cookie.py en la aplicación.".to_string())?;
+    let b_clone = b.clone();
+    let token = tokio::task::spawn_blocking(move || {
+        crate::services::browser_cookies::extract_chromium_twitch_token(&b_clone)
+    })
+    .await
+    .map_err(|e| format!("Error interno al extraer cookie: {}", e))??;
 
-    let python_bin = find_python_binary().await;
-
-    let mut cmd = tokio::process::Command::new(python_bin);
-    cmd.kill_on_drop(true);
-    cmd.args([script_path.to_string_lossy().to_string(), b.clone()]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-
-    let output = cmd
-        .output()
-        .await
-        .map_err(|e| format!("Error al ejecutar script de extracción para {}: {}", b, e))?;
-
-    let stdout_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let json: serde_json::Value = serde_json::from_str(&stdout_str)
-        .map_err(|_| format!("Respuesta no válida del extractor: {}", stdout_str))?;
-
-    if let Some(err) = json.get("error").and_then(|e| e.as_str()) {
-        return Err(err.to_string());
-    }
-
-    let token = json
-        .get("token")
-        .and_then(|t| t.as_str())
-        .ok_or_else(|| format!("No se encontró token en la respuesta de {}", b))?;
-
-    login_twitch_token(token.to_string(), app_handle, state).await
+    login_twitch_token(token, app_handle, state).await
 }
 
 #[tauri::command]

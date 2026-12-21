@@ -100,6 +100,8 @@ pub async fn import_app_config_file(state: State<'_, AppState>) -> Result<Option
         let raw = std::fs::read_to_string(handle.path()).map_err(|e| e.to_string())?;
         let mut parsed: AppConfig = serde_json::from_str(&raw).map_err(|e| format!("Archivo JSON inválido: {}", e))?;
         parsed.twitch_token = None;
+        // Never silently arm a post-download script from an imported backup JSON
+        parsed.post_download_script = None;
         state.storage.save_config(&parsed).map_err(|e| e.to_string())?;
         state.daemon.replace_targets(parsed.daemon_targets.clone()).await;
         Ok(Some(parsed))

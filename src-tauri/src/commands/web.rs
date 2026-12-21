@@ -7,6 +7,24 @@ use crate::{
 };
 use tauri::{AppHandle, State};
 
+fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
+}
+
 pub fn is_safe_public_http_url(raw: &str) -> Result<url::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') {
@@ -29,23 +47,26 @@ pub fn is_safe_public_http_url(raw: &str) -> Result<url::Url, String> {
     }
     let host_unbracketed = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = host_unbracketed.parse::<std::net::IpAddr>() {
-        let blocked = match ip {
-            std::net::IpAddr::V4(v4) => {
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    || v4.is_broadcast()
-            }
-            std::net::IpAddr::V6(v6) => {
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_unique_local()
-                    || v6.is_unicast_link_local()
-            }
-        };
-        if blocked {
+        if is_blocked_ip(ip) {
             return Err("Acceso a IP privada o local bloqueado".to_string());
+        }
+    }
+    Ok(parsed)
+}
+
+pub async fn is_safe_public_http_url_async(raw: &str) -> Result<url::Url, String> {
+    let parsed = is_safe_public_http_url(raw)?;
+    if let Some(host) = parsed.host_str() {
+        let port = parsed.port_or_known_default().unwrap_or(443);
+        let host_unbracketed = host.trim_start_matches('[').trim_end_matches(']');
+        if host_unbracketed.parse::<std::net::IpAddr>().is_err() {
+            if let Ok(addrs) = tokio::net::lookup_host((host_unbracketed, port)).await {
+                for addr in addrs {
+                    if is_blocked_ip(addr.ip()) {
+                        return Err("Acceso a IP privada o local resuelta por DNS bloqueado".to_string());
+                    }
+                }
+            }
         }
     }
     Ok(parsed)
@@ -57,7 +78,7 @@ pub async fn proxy_media_bytes(
     range_start: Option<u64>,
     range_end: Option<u64>,
 ) -> Result<tauri::ipc::Response, String> {
-    let parsed_url = is_safe_public_http_url(&url)?;
+    let parsed_url = is_safe_public_http_url_async(&url).await?;
     let safe_url = parsed_url.to_string();
     let host = parsed_url
         .host_str()
@@ -152,8 +173,30 @@ pub async fn download_direct_image(
     url: String,
     output_path: String,
 ) -> Result<String, String> {
-    ChatEngine::save_thumbnail(&url, &output_path).await.map_err(|e| e.to_string())?;
-    Ok(output_path)
+    let parsed_url = is_safe_public_http_url_async(&url).await?;
+    let trimmed_out = output_path.trim();
+    if trimmed_out.is_empty() || trimmed_out.chars().any(|c| c.is_control()) {
+        return Err("Ruta de salida inválida".to_string());
+    }
+    let out_p = std::path::Path::new(trimmed_out);
+    if out_p
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Ruta de salida no permitida".to_string());
+    }
+    let ext = out_p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") {
+        return Err("Solo se permiten extensiones de imagen (jpg, jpeg, png, webp, gif)".to_string());
+    }
+    ChatEngine::save_thumbnail(parsed_url.as_str(), trimmed_out)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(trimmed_out.to_string())
 }
 
 #[tauri::command]
