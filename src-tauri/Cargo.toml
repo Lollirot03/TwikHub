@@ -1,6 +1,6 @@
 [package]
 name = "twikhub"
-version = "1.0.8"
+version = "1.0.9"
 description = "TwikHub - Fast, lightweight desktop downloader for Twitch, Kick & Web"
 authors = ["Lollirot03"]
 edition = "2021"

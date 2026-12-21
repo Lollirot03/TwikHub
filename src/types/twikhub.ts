@@ -247,6 +247,8 @@ export interface ToastItem {
   title: string;
   message: string;
   type: "success" | "error" | "info";
+  actionLabel?: string;
+  onClick?: () => void;
 }
 
 export interface FilmstripFrame {

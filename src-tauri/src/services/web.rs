@@ -396,7 +396,7 @@ impl WebEngine {
         let mut cmd = self.create_ytdlp_cmd();
         cmd.arg("--no-update");
         if !output_path.contains("%(") {
-            cmd.arg("--no-playlist");
+            cmd.arg("--no-playlist").arg("--playlist-items").arg("1");
         }
         cmd.arg("--ffmpeg-location").arg(&self.ffmpeg_path);
         cmd.arg("-o").arg(output_path);
@@ -535,7 +535,7 @@ impl WebEngine {
         let mut cmd = self.create_ytdlp_cmd();
         cmd.arg("--no-update");
         if !opts.output_path.contains("%(") {
-            cmd.arg("--no-playlist");
+            cmd.arg("--no-playlist").arg("--playlist-items").arg("1");
         }
         cmd.arg("--ffmpeg-location").arg(&self.ffmpeg_path);
         cmd.arg("-o").arg(&opts.output_path);

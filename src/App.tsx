@@ -193,12 +193,20 @@ export default function App() {
   const [hoveredFilmstripX, setHoveredFilmstripX] = useState<number | null>(null);
   const [hoveredFilmstripImg, setHoveredFilmstripImg] = useState<string | null>(null);
 
-  const showToast = (title: string, message: string, type: "success" | "error" | "info" = "info") => {
+  const showToast = (
+    title: string,
+    message: string,
+    type: "success" | "error" | "info" = "info",
+    options?: { actionLabel?: string; onClick?: () => void; durationMs?: number }
+  ) => {
     const id = Date.now().toString() + Math.random().toString(36).substring(2, 5);
-    setToasts((prev) => [...prev, { id, title, message, type }]);
+    setToasts((prev) => [
+      ...prev,
+      { id, title, message, type, actionLabel: options?.actionLabel, onClick: options?.onClick },
+    ]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    }, options?.durationMs ?? (options?.onClick ? 7000 : 4500));
   };
 
   const openStatsModal = async () => {
@@ -1299,7 +1307,10 @@ progressPercent: 0,
       if (!compressQueueStopRef.current) {
         const doneAction = compressQueueOnCompleteRef.current;
         if (doneAction === "notify") {
-          showToast("Cola de Compresión Finalizada", "Todos los vídeos en cola terminaron de procesarse.", "success");
+          showToast("Cola de Compresión Finalizada", "Todos los vídeos en cola terminaron de procesarse.", "success", {
+            actionLabel: "Ver en Compresor",
+            onClick: () => setActiveTab("compressor"),
+          });
           invoke("send_windows_notification", {
             req: {
               title: "TwikHub • Compresor",
@@ -1991,8 +2002,19 @@ prev
         if (silent) {
           showToast(
             `Actualización disponible (v${update.version})`,
-            "Ve a Ajustes → Actualizaciones para instalarla en 1 clic.",
-            "info"
+            "Haz clic aquí para ir a Ajustes → Actualizaciones e instalarla.",
+            "info",
+            {
+              actionLabel: "Ir a Actualizaciones",
+              durationMs: 9000,
+              onClick: () => {
+                setActiveTab("settings");
+                setSettingsSubTab("general");
+                setTimeout(() => {
+                  document.getElementById("twikhub-updates-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }, 80);
+              },
+            }
           );
         }
       } else {
@@ -2637,7 +2659,16 @@ payload.is_finished &&
       if (isSuccessFinish && !notifiedDlIdsRef.current.has(payload.id)) {
         notifiedDlIdsRef.current.add(payload.id);
 
-        showToast("Descarga Finalizada", mergedItem.title || payload.title || "Archivo completado.", "success");
+        showToast("Descarga Finalizada", mergedItem.title || payload.title || "Archivo completado.", "success", {
+          actionLabel: mergedItem.file_path ? "Abrir carpeta" : "Ver en Actividad",
+          onClick: () => {
+            if (mergedItem.file_path) {
+              invoke("open_in_file_manager", { path: mergedItem.file_path }).catch(() => setActiveTab("queue"));
+            } else {
+              setActiveTab("queue");
+            }
+          },
+        });
         sendWinNotification({
           category: "download_complete",
           title: "✅ Descarga completada",
@@ -6187,7 +6218,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.8</span>
+                  <span>TwikHub v1.0.9</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -12074,7 +12105,7 @@ pushRecentSearch(raw);
                           />
                         </div>
 
-                        <div style={{ borderTop: "1px solid var(--border-color)", paddingTop: "10px", marginTop: "4px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <div id="twikhub-updates-section" style={{ borderTop: "1px solid var(--border-color)", paddingTop: "10px", marginTop: "4px", display: "flex", flexDirection: "column", gap: "8px" }}>
                           <span style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--text-main)" }}>
                             💼 Respaldo y Portabilidad de Configuración (.json)
                           </span>
@@ -12115,13 +12146,13 @@ pushRecentSearch(raw);
                           </div>
                         </div>
 
-                        <div style={{ borderTop: "1px solid var(--border-color)", paddingTop: "10px", marginTop: "4px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <div id="twikhub-updates-section" style={{ borderTop: "1px solid var(--border-color)", paddingTop: "10px", marginTop: "4px", display: "flex", flexDirection: "column", gap: "8px" }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                             <span style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--text-main)" }}>
                               🔄 Actualizaciones Automáticas (GitHub Releases)
                             </span>
                             <span className="badge-tag">
-                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.8"}
+                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.9"}
                             </span>
                           </div>
                           <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
