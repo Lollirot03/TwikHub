@@ -6187,7 +6187,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.7</span>
+                  <span>TwikHub v1.0.8</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -12121,7 +12121,7 @@ pushRecentSearch(raw);
                               🔄 Actualizaciones Automáticas (GitHub Releases)
                             </span>
                             <span className="badge-tag">
-                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.7"}
+                              {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.8"}
                             </span>
                           </div>
                           <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

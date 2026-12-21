@@ -394,6 +394,10 @@ impl WebEngine {
         speed_limit_mbps: Option<f64>,
     ) -> Result<()> {
         let mut cmd = self.create_ytdlp_cmd();
+        cmd.arg("--no-update");
+        if !output_path.contains("%(") {
+            cmd.arg("--no-playlist");
+        }
         cmd.arg("--ffmpeg-location").arg(&self.ffmpeg_path);
         cmd.arg("-o").arg(output_path);
 
@@ -529,6 +533,10 @@ impl WebEngine {
         app_handle: Option<AppHandle>,
     ) -> Result<()> {
         let mut cmd = self.create_ytdlp_cmd();
+        cmd.arg("--no-update");
+        if !opts.output_path.contains("%(") {
+            cmd.arg("--no-playlist");
+        }
         cmd.arg("--ffmpeg-location").arg(&self.ffmpeg_path);
         cmd.arg("-o").arg(&opts.output_path);
 
@@ -631,7 +639,8 @@ impl WebEngine {
         Ok(())
     }
 
-    /// Runs yt-dlp -U to self-update the binary
+    /// Runs yt-dlp -U to self-update the binary, falling back to `python -m pip install -U yt-dlp`
+    /// when yt-dlp was installed via pip/PyPI.
     pub async fn update_ytdlp(&self) -> Result<String> {
         let mut cmd = self.create_ytdlp_cmd();
         cmd.arg("-U");
@@ -646,11 +655,30 @@ impl WebEngine {
             format!("{}\n{}", stdout, stderr).trim().to_string()
         };
 
-        if output.status.success() || combined.to_lowercase().contains("up to date") || combined.to_lowercase().contains("updated yt-dlp") {
-            Ok(combined)
-        } else {
-            Err(anyhow!("Respuesta al actualizar yt-dlp: {}", combined))
+        let lower = combined.to_lowercase();
+        if output.status.success() || lower.contains("up to date") || lower.contains("updated yt-dlp") {
+            return Ok(combined);
         }
+
+        if lower.contains("installed yt-dlp with pip") || lower.contains("wheel from pypi") {
+            for py_bin in ["python", "py"] {
+                let mut pip_cmd = Command::new(py_bin);
+                pip_cmd.args(["-m", "pip", "install", "--upgrade", "yt-dlp"]);
+                pip_cmd.kill_on_drop(true);
+                #[cfg(windows)]
+                pip_cmd.creation_flags(CREATE_NO_WINDOW);
+
+                if let Ok(pip_out) = pip_cmd.output().await {
+                    if pip_out.status.success() {
+                        let pip_stdout = String::from_utf8_lossy(&pip_out.stdout).trim().to_string();
+                        let last_line = pip_stdout.lines().last().unwrap_or("yt-dlp actualizado vía pip");
+                        return Ok(format!("Actualizado con pip ({}): {}", py_bin, last_line));
+                    }
+                }
+            }
+        }
+
+        Err(anyhow!("Respuesta al actualizar yt-dlp: {}", combined))
     }
 
     /// Downloads selected images from web galleries directly to a destination directory
