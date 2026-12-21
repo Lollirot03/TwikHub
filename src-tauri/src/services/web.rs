@@ -86,6 +86,7 @@ impl WebEngine {
 
     fn create_ytdlp_cmd(&self) -> Command {
         let mut cmd = Command::new(&self.ytdlp_path);
+        cmd.arg("--ignore-config");
         cmd.kill_on_drop(true);
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
@@ -419,13 +420,13 @@ impl WebEngine {
         if (parsed.scheme() != "http" && parsed.scheme() != "https") || clean_url.starts_with('-') {
             return Err(anyhow!("URL de descarga no permitida"));
         }
-        cmd.arg("--").arg(clean_url);
 
-        Self::run_ytdlp_with_progress(cmd, None, None, None).await
+        Self::run_ytdlp_with_progress(cmd, clean_url, None, None, None).await
     }
 
     async fn run_ytdlp_with_progress(
         mut cmd: Command,
+        clean_url: &str,
         download_id: Option<&str>,
         cancel_token: Option<Arc<AtomicBool>>,
         app_handle: Option<AppHandle>,
@@ -434,6 +435,8 @@ impl WebEngine {
             .arg("--progress")
             .arg("--progress-template")
             .arg("download:__TWIK_PROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s")
+            .arg("--")
+            .arg(clean_url)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
@@ -613,9 +616,8 @@ impl WebEngine {
         if (parsed.scheme() != "http" && parsed.scheme() != "https") || clean_url.starts_with('-') {
             return Err(anyhow!("URL de descarga no permitida"));
         }
-        cmd.arg("--").arg(clean_url);
 
-        Self::run_ytdlp_with_progress(cmd, download_id, cancel_token, app_handle).await
+        Self::run_ytdlp_with_progress(cmd, clean_url, download_id, cancel_token, app_handle).await
     }
 
     /// Downloads gallery images using gallery-dl to a destination folder

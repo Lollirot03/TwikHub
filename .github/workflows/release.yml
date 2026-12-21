@@ -40,7 +40,7 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Download FFmpeg binary for Windows bundle
+      - name: Download FFmpeg, yt-dlp & gallery-dl standalone binaries for Windows bundle
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path resources/bin | Out-Null
@@ -50,6 +50,8 @@ jobs:
           Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
           $ffmpegExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
           Copy-Item $ffmpegExe.FullName "resources/bin/ffmpeg.exe" -Force
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "resources/bin/yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://github.com/mikf/gallery-dl/releases/latest/download/gallery-dl.exe" -OutFile "resources/bin/gallery-dl.exe"
 
       - name: Build and publish Tauri release (NSIS, MSI, Updater & latest.json)
         uses: tauri-apps/tauri-action@v0
