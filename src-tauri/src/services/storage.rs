@@ -252,16 +252,12 @@ impl StorageManager {
         }
     }
 
-    fn load_history_from_db(&self) -> Vec<HistoryItem> {
-        let Ok(conn) = rusqlite::Connection::open(&self.db_path) else {
-            return Vec::new();
-        };
-        let Ok(mut stmt) = conn.prepare(
+    fn load_history_from_db(&self) -> Result<Vec<HistoryItem>> {
+        let conn = rusqlite::Connection::open(&self.db_path)?;
+        let mut stmt = conn.prepare(
             "SELECT id, title, file_path, date, duration_seconds, file_size_bytes FROM history ORDER BY position ASC",
-        ) else {
-            return Vec::new();
-        };
-        let Ok(rows) = stmt.query_map([], |row| {
+        )?;
+        let rows = stmt.query_map([], |row| {
             Ok(HistoryItem {
                 id: row.get(0)?,
                 title: row.get(1)?,
@@ -270,16 +266,37 @@ impl StorageManager {
                 duration_seconds: row.get::<_, i64>(4).unwrap_or(0).max(0) as u64,
                 file_size_bytes: row.get::<_, i64>(5).unwrap_or(0).max(0) as u64,
             })
-        }) else {
-            return Vec::new();
-        };
-        rows.filter_map(|r| r.ok()).collect()
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
     }
 
     fn replace_history_in_db(&self, items: &[HistoryItem]) -> Result<()> {
         let mut conn = rusqlite::Connection::open(&self.db_path)?;
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM history", [])?;
+
+        let mut existing_ids = std::collections::HashSet::new();
+        {
+            let mut stmt = tx.prepare("SELECT id FROM history")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for id in rows.flatten() {
+                existing_ids.insert(id);
+            }
+        }
+
+        let new_ids: std::collections::HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+        {
+            let mut del_stmt = tx.prepare("DELETE FROM history WHERE id = ?1")?;
+            for old_id in existing_ids {
+                if !new_ids.contains(old_id.as_str()) {
+                    del_stmt.execute(rusqlite::params![old_id])?;
+                }
+            }
+        }
+
         {
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO history (position, id, title, file_path, date, duration_seconds, file_size_bytes)
@@ -339,7 +356,10 @@ impl StorageManager {
             AppConfig::default()
         };
         if cfg.history.is_empty() {
-            cfg.history = self.load_history_from_db();
+            match self.load_history_from_db() {
+                Ok(items) => cfg.history = items,
+                Err(e) => eprintln!("[Storage] Error leyendo historial desde SQLite: {}", e),
+            }
         }
         cfg
     }

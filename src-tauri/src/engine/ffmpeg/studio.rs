@@ -421,25 +421,26 @@ impl FfmpegEngine {
 
     pub fn escape_drawtext_value(text: &str) -> String {
         text.replace('\\', "\\\\")
-            .replace('\'', "'\\''")
+            .replace('\'', "\\'")
             .replace(':', "\\:")
-            .replace('%', "%%")
             .replace('[', "\\[")
             .replace(']', "\\]")
             .replace(',', "\\,")
             .replace(';', "\\;")
+            .replace(' ', "\\ ")
             .replace('\r', "")
             .replace('\n', " ")
     }
 
     pub fn escape_filter_path(path: &str) -> String {
         path.replace('\\', "/")
-            .replace(':', "\\:")
-            .replace('\'', "'\\''")
-            .replace('[', "\\[")
-            .replace(']', "\\]")
-            .replace(',', "\\,")
-            .replace(';', "\\;")
+            .replace(':', "\\\\:")
+            .replace('\'', "\\\\\\'")
+            .replace(' ', "\\\\ ")
+            .replace('[', "\\\\[")
+            .replace(']', "\\\\]")
+            .replace(',', "\\\\,")
+            .replace(';', "\\\\;")
     }
 
     pub fn resolve_fonts_dir() -> Option<String> {
@@ -635,7 +636,7 @@ impl FfmpegEngine {
                 let opacity = h.bg_opacity.clamp(0.0, 1.0);
 
                 let draw = format!(
-                    ";[{}]drawtext=text='{}':fontcolor=0x{}:fontsize={}:box=1:boxcolor=0x{}@{:.2}:boxborderw=12:x=(w-text_w)/2:y={}[with_head]",
+                    ";[{}]drawtext=text={}:expansion=none:fontcolor=0x{}:fontsize={}:box=1:boxcolor=0x{}@{:.2}:boxborderw=12:x=(w-text_w)/2:y={}[with_head]",
                     current_tag, safe_text, txt_col, font_size, bg_col, opacity, y_px
                 );
                 filter_complex.push_str(&draw);
@@ -659,9 +660,9 @@ impl FfmpegEngine {
                 };
                 let escaped_ass = Self::escape_filter_path(&eff_ass);
                 let fonts_opt = Self::resolve_fonts_dir()
-                    .map(|f| format!(":fontsdir='{}'", f))
+                    .map(|f| format!(":fontsdir={}", f))
                     .unwrap_or_default();
-                let draw = format!(";[{}]subtitles='{}'{}[with_sub]", current_tag, escaped_ass, fonts_opt);
+                let draw = format!(";[{}]subtitles={}{}[with_sub]", current_tag, escaped_ass, fonts_opt);
                 filter_complex.push_str(&draw);
                 current_tag = "with_sub".to_string();
             }
@@ -677,7 +678,7 @@ impl FfmpegEngine {
                 };
 
                 let draw = format!(
-                    ";[{}]drawtext=text='{}':fontcolor={}:fontsize=44:borderw=5:bordercolor={}:x=(w-text_w)/2:y={}[with_sub]",
+                    ";[{}]drawtext=text={}:expansion=none:fontcolor={}:fontsize=44:borderw=5:bordercolor={}:x=(w-text_w)/2:y={}[with_sub]",
                     current_tag, safe_sub, font_col, border_col, sub_y
                 );
                 filter_complex.push_str(&draw);

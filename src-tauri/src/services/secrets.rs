@@ -2,6 +2,62 @@ use crate::services::StorageManager;
 
 const SERVICE_NAME: &str = "TwikHub";
 const TWITCH_TOKEN_USER: &str = "twitch_auth_token";
+const GEMINI_KEY_USER: &str = "gemini_api_key";
+const GROQ_KEY_USER: &str = "groq_api_key";
+
+pub fn get_named_secret(account: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        if let Ok(entry) = keyring::Entry::new(SERVICE_NAME, account) {
+            if let Ok(secret) = entry.get_password() {
+                let trimmed = secret.trim().to_string();
+                if !trimmed.is_empty() {
+                    return Some(trimmed);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn set_named_secret(account: &str, value: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        delete_named_secret(account);
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        let entry = keyring::Entry::new(SERVICE_NAME, account)
+            .map_err(|e| format!("No se pudo inicializar el almacén de credenciales: {}", e))?;
+        entry
+            .set_password(trimmed)
+            .map_err(|e| format!("No se pudo guardar la clave en Windows Credential Manager: {}", e))?;
+    }
+    Ok(())
+}
+
+pub fn delete_named_secret(account: &str) {
+    #[cfg(windows)]
+    {
+        if let Ok(entry) = keyring::Entry::new(SERVICE_NAME, account) {
+            let _ = entry.delete_credential();
+        }
+    }
+}
+
+pub fn get_ai_api_keys() -> (Option<String>, Option<String>) {
+    (get_named_secret(GEMINI_KEY_USER), get_named_secret(GROQ_KEY_USER))
+}
+
+pub fn set_ai_api_key(provider: &str, value: &str) -> Result<(), String> {
+    let account = match provider.trim().to_lowercase().as_str() {
+        "gemini" => GEMINI_KEY_USER,
+        "groq" => GROQ_KEY_USER,
+        _ => return Err("Proveedor de API no soportado".to_string()),
+    };
+    set_named_secret(account, value)
+}
 
 /// Retrieves the Twitch OAuth token from the Windows Credential Manager.
 pub fn get_twitch_token() -> Option<String> {

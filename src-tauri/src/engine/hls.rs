@@ -1355,11 +1355,13 @@ impl HlsDownloader {
         let total_bytes_downloaded = Arc::new(AtomicU64::new(0));
         let throughput_bytes = Arc::new(AtomicU64::new(0));
         let completed_segments = Arc::new(AtomicU64::new(0));
+        let failed_segments = Arc::new(AtomicU64::new(0));
         let total_segments_count = Arc::new(AtomicU64::new(initial_segments.len() as u64));
 
         let total_initial_duration_sec: f64 = initial_segments.iter().map(|s| s.duration).sum();
         let total_duration_ms = Arc::new(AtomicU64::new((total_initial_duration_sec * 1000.0) as u64));
         let completed_duration_ms = Arc::new(AtomicU64::new(0));
+        let failed_duration_ms = Arc::new(AtomicU64::new(0));
 
         type InitKey = (String, Option<(u64, u64)>);
         let init_cache: Arc<tokio::sync::Mutex<HashMap<InitKey, Vec<u8>>>> =
@@ -1385,6 +1387,8 @@ impl HlsDownloader {
         let throughput_b = throughput_bytes.clone();
         let comp_seg = completed_segments.clone();
         let comp_dur = completed_duration_ms.clone();
+        let fail_seg = failed_segments.clone();
+        let fail_dur = failed_duration_ms.clone();
         let cancel_dl = cancel_clone.clone();
         let limiter_c = limiter.clone();
 
@@ -1407,6 +1411,8 @@ impl HlsDownloader {
                 let throughput_b_w = throughput_b.clone();
                 let comp_seg_w = comp_seg.clone();
                 let comp_dur_w = comp_dur.clone();
+                let fail_seg_w = fail_seg.clone();
+                let fail_dur_w = fail_dur.clone();
                 let limiter_w = limiter_c.clone();
                 let cancel_worker = cancel_dl.clone();
                 let stop_save_worker = stop_save_dl.clone();
@@ -1583,7 +1589,10 @@ impl HlsDownloader {
                         retries += 1;
                         let max_retries = if stop_save_worker.load(Ordering::Relaxed) { 2 } else { 5 };
                         if retries >= max_retries {
-                            // Send empty marker so writer advances past failed segment without stalling
+                            // Send empty marker so writer advances past failed segment without stalling,
+                            // but record the missed segment so completion status warns about gaps.
+                            fail_seg_w.fetch_add(1, Ordering::Relaxed);
+                            fail_dur_w.fetch_add((segment.duration * 1000.0) as u64, Ordering::Relaxed);
                             let _ = tx_w
                                 .send((write_seq, segment.discontinuity_before, None, Vec::new()))
                                 .await;
@@ -2173,6 +2182,23 @@ impl HlsDownloader {
         let elapsed_secs = start_time.elapsed().as_secs_f64().max(0.001);
         let speed = (raw_bytes as f64 * 8.0) / (elapsed_secs * 1_000_000.0);
 
+        let failed_segs = failed_segments.load(Ordering::Relaxed);
+        let failed_secs = (failed_duration_ms.load(Ordering::Relaxed) as f64) / 1000.0;
+        let final_status = match (was_stopped_cleanly, failed_segs > 0) {
+            (true, true) => format!(
+                "Grabación detenida y guardada con {} huecos (~{:.0}s perdidos)",
+                failed_segs,
+                failed_secs.round()
+            ),
+            (true, false) => "Grabación detenida y guardada".to_string(),
+            (false, true) => format!(
+                "Completado con {} huecos (~{:.0}s perdidos)",
+                failed_segs,
+                failed_secs.round()
+            ),
+            (false, false) => "Descarga completada".to_string(),
+        };
+
         progress_callback(DownloadProgress {
             id: id.to_string(),
             downloaded_bytes: final_bytes,
@@ -2181,11 +2207,7 @@ impl HlsDownloader {
             total_segments: final_segs,
             speed_mbps: speed,
             percentage: 100.0,
-            status: if was_stopped_cleanly {
-                "Grabación detenida y guardada".to_string()
-            } else {
-                "Descarga completada".to_string()
-            },
+            status: final_status,
             is_finished: true,
             downloaded_seconds: max_dur,
             total_seconds: max_dur,

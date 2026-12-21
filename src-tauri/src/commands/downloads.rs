@@ -165,9 +165,18 @@ pub fn run_post_download_script(
         c
     };
 
+    let sanitize_env_val = |raw: &str| -> String {
+        raw.chars()
+            .filter(|c| !c.is_control() && !matches!(c, '&' | '|' | '>' | '<' | '%' | '^' | ';' | '`' | '$'))
+            .take(240)
+            .collect()
+    };
+    let safe_title = sanitize_env_val(title.unwrap_or(""));
+    let safe_channel = sanitize_env_val(channel.unwrap_or(""));
+
     cmd.env("TWIKHUB_FILE", file_path)
-        .env("TWIKHUB_TITLE", title.unwrap_or(""))
-        .env("TWIKHUB_CHANNEL", channel.unwrap_or(""))
+        .env("TWIKHUB_TITLE", safe_title)
+        .env("TWIKHUB_CHANNEL", safe_channel)
         .env("TWIKHUB_TYPE", download_type.unwrap_or("video"))
         .env("TWIKHUB_DIR", file_dir);
 
@@ -228,6 +237,9 @@ pub async fn start_download(
     app_handle: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let output_path = FileNameGenerator::resolve_unique_path(std::path::Path::new(&output_path))
+        .to_string_lossy()
+        .to_string();
     let cancel_token = Arc::new(AtomicBool::new(false));
     let stop_and_save_token = Arc::new(AtomicBool::new(false));
     let is_custom = is_custom_speed_limit.unwrap_or(false);

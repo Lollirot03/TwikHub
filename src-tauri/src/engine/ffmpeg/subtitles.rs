@@ -58,14 +58,14 @@ impl FfmpegEngine {
         if let Some(ref ass_path) = effective_ass_path {
             let escaped_ass = Self::escape_filter_path(ass_path);
             let fonts_opt = Self::resolve_fonts_dir()
-                .map(|f| format!(":fontsdir='{}'", f))
+                .map(|f| format!(":fontsdir={}", f))
                 .unwrap_or_default();
-            cmd.arg("-vf").arg(format!("subtitles='{}'{}:alpha=1,format=yuva444p10le", escaped_ass, fonts_opt));
+            cmd.arg("-vf").arg(format!("subtitles={}{}:alpha=1,format=yuva444p10le", escaped_ass, fonts_opt));
         } else if let Some(txt) = subtitle_text {
             let safe_sub = Self::escape_drawtext_value(txt);
             let font_sz = if height <= 1080 { 46 } else { 68 };
             cmd.arg("-vf").arg(format!(
-                "drawtext=text='{}':fontcolor=0xffd700:fontsize={}:borderw=5:bordercolor=black:x=(w-text_w)/2:y=(h-text_h)/2,format=yuva444p10le",
+                "drawtext=text={}:expansion=none:fontcolor=0xffd700:fontsize={}:borderw=5:bordercolor=black:x=(w-text_w)/2:y=(h-text_h)/2,format=yuva444p10le",
                 safe_sub, font_sz
             ));
         }
@@ -227,7 +227,7 @@ impl FfmpegEngine {
 
         let escaped_ass = Self::escape_filter_path(&effective_ass_path);
         let fonts_opt = Self::resolve_fonts_dir()
-            .map(|f| format!(":fontsdir='{}'", f))
+            .map(|f| format!(":fontsdir={}", f))
             .unwrap_or_default();
         let ts = time_seconds.max(0.0);
 
@@ -239,7 +239,7 @@ impl FfmpegEngine {
             .arg(format!("color=c=black@0.0:s={}x{}:r=30:d=0.1,format=rgba", width, height))
             .arg("-vf")
             .arg(format!(
-                "setpts=PTS+{:.3}/TB,subtitles='{}'{}:alpha=1,format=rgba",
+                "setpts=PTS+{:.3}/TB,subtitles={}{}:alpha=1,format=rgba",
                 ts, escaped_ass, fonts_opt
             ))
             .arg("-vframes")

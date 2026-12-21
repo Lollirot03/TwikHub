@@ -94,7 +94,24 @@ pub struct TwitchClipDetail {
 }
 
 /// Shared IPv4 SChannel `curl.exe` helper for Twitch GQL requests (bypasses Windows IPv6 stalls).
+/// Authenticated requests (containing `Authorization`) are routed through `reqwest` so OAuth
+/// tokens are never exposed in process command-line arguments.
 pub async fn post_gql_curl_raw(payload: &serde_json::Value, hdrs: &HeaderMap) -> Result<serde_json::Value> {
+    if hdrs.contains_key(reqwest::header::AUTHORIZATION) {
+        static AUTH_GQL_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        let client = AUTH_GQL_CLIENT.get_or_init(|| {
+            reqwest::Client::builder()
+                .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+                .connect_timeout(std::time::Duration::from_secs(4))
+                .timeout(std::time::Duration::from_secs(8))
+                .build()
+                .unwrap_or_default()
+        });
+        let resp = client.post(GQL_ENDPOINT).headers(hdrs.clone()).json(payload).send().await?;
+        let json: serde_json::Value = resp.json().await?;
+        return Ok(json);
+    }
+
     let body_str = serde_json::to_string(payload)?;
     let mut cmd = tokio::process::Command::new("curl.exe");
     cmd.kill_on_drop(true);

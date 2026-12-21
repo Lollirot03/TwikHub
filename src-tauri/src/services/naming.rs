@@ -77,6 +77,32 @@ impl FileNameGenerator {
 
         map
     }
+
+    /// Ensures an output file path does not collide with an existing file on disk.
+    /// If `desired` already exists, appends ` (1)`, ` (2)`, etc. before the extension.
+    pub fn resolve_unique_path(desired: &std::path::Path) -> std::path::PathBuf {
+        if !desired.exists() {
+            return desired.to_path_buf();
+        }
+        let parent = desired.parent().unwrap_or_else(|| std::path::Path::new(""));
+        let stem = desired
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("archivo");
+        let ext = desired.extension().and_then(|e| e.to_str()).unwrap_or("");
+        for idx in 1..=9999 {
+            let candidate_name = if ext.is_empty() {
+                format!("{} ({})", stem, idx)
+            } else {
+                format!("{} ({}).{}", stem, idx, ext)
+            };
+            let candidate = parent.join(candidate_name);
+            if !candidate.exists() {
+                return candidate;
+            }
+        }
+        desired.to_path_buf()
+    }
 }
 
 #[cfg(test)]
@@ -107,5 +133,26 @@ mod tests {
         assert!(sanitized.chars().count() <= 180);
         assert!(!sanitized.is_empty());
         assert_eq!(FileNameGenerator::sanitize_filename("..."), "archivo");
+    }
+
+    #[test]
+    fn test_resolve_unique_path_avoids_overwrite() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_naming_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("stream.mp4");
+        assert_eq!(FileNameGenerator::resolve_unique_path(&base), base);
+        std::fs::write(&base, b"first").unwrap();
+        let second = FileNameGenerator::resolve_unique_path(&base);
+        assert_eq!(second, dir.join("stream (1).mp4"));
+        std::fs::write(&second, b"second").unwrap();
+        let third = FileNameGenerator::resolve_unique_path(&base);
+        assert_eq!(third, dir.join("stream (2).mp4"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

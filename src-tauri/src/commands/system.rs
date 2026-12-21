@@ -207,6 +207,9 @@ pub async fn trigger_system_action(
 ) -> Result<String, String> {
     match action.as_str() {
         "shutdown" => {
+            if state.daemon.has_active_recordings() || !state.active_downloads.lock().is_empty() {
+                return Ok("Apagado omitido: hay grabaciones del Radar 24/7 o descargas activas en curso.".to_string());
+            }
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;
@@ -237,6 +240,9 @@ pub async fn trigger_system_action(
             }
         }
         "sleep" => {
+            if state.daemon.has_active_recordings() || !state.active_downloads.lock().is_empty() {
+                return Ok("Suspensión omitida: hay grabaciones del Radar 24/7 o descargas activas en curso.".to_string());
+            }
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;
@@ -252,15 +258,9 @@ pub async fn trigger_system_action(
             }
         }
         "close_app" => {
-            {
-                let active = state.active_downloads.lock();
-                for handle in active.values() {
-                    handle.cancel_token.store(true, std::sync::atomic::Ordering::SeqCst);
-                }
-            }
             state.ffmpeg.cancel_studio_export().await;
-            app_handle.exit(0);
-            Ok("Cerrando aplicación...".to_string())
+            crate::graceful_shutdown(&app_handle);
+            Ok("Cerrando aplicación de forma ordenada...".to_string())
         }
         _ => Ok("Acción no reconocida".to_string()),
     }

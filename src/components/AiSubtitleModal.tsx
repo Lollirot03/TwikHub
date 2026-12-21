@@ -209,15 +209,39 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
       ? "Sube un archivo .srt, .vtt o .ass para editarlo y exportarlo con fondo transparente (Alfa)."
       : "Listo para transcribir con IA."
   );
-  const [geminiApiKey, setGeminiApiKey] = useState<string>(() => {
-    return localStorage.getItem("twikhub_gemini_api_key") || "";
-  });
+  const [geminiApiKey, setGeminiApiKey] = useState<string>("");
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
 
-  const [groqApiKey, setGroqApiKey] = useState<string>(() => {
-    return localStorage.getItem("twikhub_groq_api_key") || "";
-  });
+  const [groqApiKey, setGroqApiKey] = useState<string>("");
   const [showGroqApiKey, setShowGroqApiKey] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const legacyGemini = (localStorage.getItem("twikhub_gemini_api_key") || "").trim();
+        const legacyGroq = (localStorage.getItem("twikhub_groq_api_key") || "").trim();
+        if (legacyGemini) {
+          await invoke("set_ai_api_key", { provider: "gemini", value: legacyGemini });
+          localStorage.removeItem("twikhub_gemini_api_key");
+        }
+        if (legacyGroq) {
+          await invoke("set_ai_api_key", { provider: "groq", value: legacyGroq });
+          localStorage.removeItem("twikhub_groq_api_key");
+        }
+        const keys = await invoke<{ gemini_api_key: string; groq_api_key: string }>("get_ai_api_keys");
+        if (active) {
+          setGeminiApiKey(keys.gemini_api_key || "");
+          setGroqApiKey(keys.groq_api_key || "");
+        }
+      } catch (e) {
+        console.warn("No se pudieron cargar las claves IA desde el almacén seguro:", e);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleModelChange = (model: string) => {
     setSelectedModel(model);
@@ -226,12 +250,12 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
 
   const handleGeminiApiKeyChange = (val: string) => {
     setGeminiApiKey(val);
-    localStorage.setItem("twikhub_gemini_api_key", val.trim());
+    invoke("set_ai_api_key", { provider: "gemini", value: val.trim() }).catch(console.warn);
   };
 
   const handleGroqApiKeyChange = (val: string) => {
     setGroqApiKey(val);
-    localStorage.setItem("twikhub_groq_api_key", val.trim());
+    invoke("set_ai_api_key", { provider: "groq", value: val.trim() }).catch(console.warn);
   };
 
   // Subtitle phrases & files

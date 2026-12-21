@@ -53,19 +53,18 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path resources/bin | Out-Null
 
-          # 1. FFmpeg + FFprobe (gyan.dev essentials)
+          # 1. FFmpeg + FFprobe (gyan.dev essentials) — strict SHA256 verification
           $zipPath = "$env:TEMP\ffmpeg-essentials.zip"
           Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zipPath
-          try {
-            $expectedFfHash = (Invoke-RestMethod -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256").Trim().Split()[0].ToLower()
-            $actualFfHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
-            if ($expectedFfHash -and $expectedFfHash.Length -eq 64 -and $actualFfHash -ne $expectedFfHash) {
-              throw "FFmpeg SHA256 mismatch: expected $expectedFfHash, got $actualFfHash"
-            }
-            Write-Host "FFmpeg archive SHA256 verified: $actualFfHash"
-          } catch {
-            Write-Warning "Could not verify remote gyan.dev sha256 file: $_"
+          $expectedFfHash = (Invoke-RestMethod -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256").Trim().Split()[0].ToLower()
+          if (-not $expectedFfHash -or $expectedFfHash.Length -ne 64) {
+            throw "Invalid or missing FFmpeg SHA256 checksum from gyan.dev"
           }
+          $actualFfHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          if ($actualFfHash -ne $expectedFfHash) {
+            throw "FFmpeg SHA256 mismatch: expected $expectedFfHash, got $actualFfHash"
+          }
+          Write-Host "FFmpeg archive SHA256 verified: $actualFfHash"
           $extractDir = "$env:TEMP\ffmpeg-extract"
           Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
           $ffmpegExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
@@ -86,21 +85,22 @@ jobs:
           }
           Write-Host "yt-dlp.exe SHA256 verified: $ytActualHash"
 
-          # 3. gallery-dl standalone (latest release that includes gallery-dl.exe)
+          # 3. gallery-dl standalone (latest release that includes gallery-dl.exe + SHA256 digest)
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "TwikHub-Release-CI" }
           $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30" -Headers $headers
-          $gdlAsset = $releases | ForEach-Object { $_.assets } | Where-Object { $_.name -eq "gallery-dl.exe" } | Select-Object -First 1
-          $gdlUrl = if ($gdlAsset) { $gdlAsset.browser_download_url } else { "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/gallery-dl.exe" }
+          $gdlAsset = $releases | ForEach-Object { $_.assets } | Where-Object { $_.name -eq "gallery-dl.exe" -and $_.digest -and $_.digest.StartsWith("sha256:") } | Select-Object -First 1
+          if (-not $gdlAsset) {
+            throw "No gallery-dl.exe release asset with sha256 digest found"
+          }
+          $gdlUrl = $gdlAsset.browser_download_url
           Write-Host "Downloading gallery-dl from: $gdlUrl"
           Invoke-WebRequest -Uri $gdlUrl -OutFile "resources/bin/gallery-dl.exe"
-          if ($gdlAsset -and $gdlAsset.digest -and $gdlAsset.digest.StartsWith("sha256:")) {
-            $gdlExpected = $gdlAsset.digest.Substring(7).ToLower()
-            $gdlActual = (Get-FileHash -Path "resources/bin/gallery-dl.exe" -Algorithm SHA256).Hash.ToLower()
-            if ($gdlActual -ne $gdlExpected) {
-              throw "gallery-dl.exe SHA256 mismatch: expected $gdlExpected, got $gdlActual"
-            }
-            Write-Host "gallery-dl.exe SHA256 verified: $gdlActual"
+          $gdlExpected = $gdlAsset.digest.Substring(7).ToLower()
+          $gdlActual = (Get-FileHash -Path "resources/bin/gallery-dl.exe" -Algorithm SHA256).Hash.ToLower()
+          if ($gdlActual -ne $gdlExpected) {
+            throw "gallery-dl.exe SHA256 mismatch: expected $gdlExpected, got $gdlActual"
           }
+          Write-Host "gallery-dl.exe SHA256 verified: $gdlActual"
           foreach ($bin in @("ffmpeg.exe", "ffprobe.exe", "yt-dlp.exe", "gallery-dl.exe")) {
             $info = Get-Item "resources/bin/$bin"
             if ($info.Length -lt 1000000) { throw "$bin is suspiciously small ($($info.Length) bytes)" }

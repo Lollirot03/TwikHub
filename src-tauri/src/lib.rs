@@ -85,7 +85,7 @@ pub(crate) fn sync_global_limit_to_active(state: &AppState, limit_mb_s: Option<f
     state.daemon.update_global_speed_limit(normalized);
 }
 
-fn graceful_shutdown(app: &tauri::AppHandle) {
+pub(crate) fn graceful_shutdown(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
     let has_active_dl = {
         let active = state.active_downloads.lock();
@@ -101,8 +101,8 @@ fn graceful_shutdown(app: &tauri::AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        daemon.stop_all_recordings_gracefully(12).await;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+        daemon.stop_all_recordings_gracefully(25).await;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
         while tokio::time::Instant::now() < deadline {
             if app_c.state::<AppState>().active_downloads.lock().is_empty() {
                 break;
@@ -353,7 +353,9 @@ pub fn run() {
             commands::studio::capture_video_frame_png,
             commands::studio::detect_audio_silences,
             commands::config::export_app_config_file,
-            commands::config::import_app_config_file
+            commands::config::import_app_config_file,
+            commands::config::get_ai_api_keys,
+            commands::config::set_ai_api_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

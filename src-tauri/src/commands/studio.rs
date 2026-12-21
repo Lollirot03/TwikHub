@@ -196,16 +196,39 @@ pub async fn get_whisper_status() -> Result<WhisperHardwareStatus, String> {
 
 #[tauri::command]
 pub async fn export_subtitles_to_file(source_path: String, target_path: String) -> Result<String, String> {
-    let src = std::path::Path::new(&source_path);
-    if !src.exists() {
+    let src_trim = source_path.trim();
+    let tgt_trim = target_path.trim();
+    if src_trim.is_empty()
+        || tgt_trim.is_empty()
+        || src_trim.chars().any(|c| c.is_control())
+        || tgt_trim.chars().any(|c| c.is_control())
+    {
+        return Err("Ruta de subtítulos inválida.".to_string());
+    }
+    let src = std::path::Path::new(src_trim);
+    let target = std::path::Path::new(tgt_trim);
+    if src.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        || target.components().any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Ruta no permitida.".to_string());
+    }
+    let is_sub_ext = |p: &std::path::Path| {
+        matches!(
+            p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
+            "srt" | "ass" | "vtt"
+        )
+    };
+    if !is_sub_ext(src) || !is_sub_ext(target) {
+        return Err("Solo se permiten archivos de subtítulos (.srt, .ass, .vtt).".to_string());
+    }
+    if !src.is_file() {
         return Err("El archivo de subtítulos no existe.".to_string());
     }
-    let target = std::path::Path::new(&target_path);
     if let Some(parent) = target.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     std::fs::copy(src, target).map_err(|e| format!("Error al exportar subtítulos: {}", e))?;
-    Ok(target_path)
+    Ok(tgt_trim.to_string())
 }
 
 #[tauri::command]
@@ -388,18 +411,21 @@ pub async fn generate_ai_subtitles(
         cmd.arg("--aspect-ratio").arg(ar);
     }
 
-    if let Some(ref key) = gemini_api_key {
-        let trimmed = key.trim();
-        if !trimmed.is_empty() {
-            cmd.env("TWIKHUB_GEMINI_API_KEY", trimmed);
-        }
+    let (stored_gemini, stored_groq) = crate::services::secrets::get_ai_api_keys();
+    let effective_gemini = gemini_api_key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .or(stored_gemini);
+    if let Some(ref key) = effective_gemini {
+        cmd.env("TWIKHUB_GEMINI_API_KEY", key);
     }
 
-    if let Some(ref key) = groq_api_key {
-        let trimmed = key.trim();
-        if !trimmed.is_empty() {
-            cmd.env("TWIKHUB_GROQ_API_KEY", trimmed);
-        }
+    let effective_groq = groq_api_key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .or(stored_groq);
+    if let Some(ref key) = effective_groq {
+        cmd.env("TWIKHUB_GROQ_API_KEY", key);
     }
 
     let mut temp_phrases_file: Option<std::path::PathBuf> = None;

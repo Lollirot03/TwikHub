@@ -9,6 +9,26 @@ pub fn check_ffmpeg(state: State<'_, AppState>) -> Result<String, String> {
     Ok(state.ffmpeg.get_path().to_string_lossy().to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct AiApiKeysPayload {
+    pub gemini_api_key: String,
+    pub groq_api_key: String,
+}
+
+#[tauri::command]
+pub fn get_ai_api_keys() -> AiApiKeysPayload {
+    let (gemini, groq) = crate::services::secrets::get_ai_api_keys();
+    AiApiKeysPayload {
+        gemini_api_key: gemini.unwrap_or_default(),
+        groq_api_key: groq.unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+pub fn set_ai_api_key(provider: String, value: String) -> Result<(), String> {
+    crate::services::secrets::set_ai_api_key(&provider, &value)
+}
+
 #[tauri::command]
 pub fn get_config(state: State<'_, AppState>) -> AppConfig {
     let mut cfg = state.storage.load_config();

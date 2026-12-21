@@ -282,9 +282,10 @@ impl DaemonManager {
         !self.active_cancellations.lock().is_empty()
     }
 
-    /// Signals all active daemon recordings to stop cleanly and save, then waits up to
-    /// `timeout_secs` for their FFmpeg/HLS pipelines to finalize before process exit.
+    /// Signals all active daemon recordings to stop cleanly and save, blocks new recordings,
+    /// and waits up to `timeout_secs` for FFmpeg/HLS pipelines to finalize before process exit.
     pub async fn stop_all_recordings_gracefully(&self, timeout_secs: u64) {
+        self.is_running.store(false, Ordering::SeqCst);
         let has_active = {
             let map = self.active_cancellations.lock();
             if map.is_empty() {
@@ -443,8 +444,8 @@ impl DaemonManager {
             .filter(|d| !d.is_empty())
             .map(|s| s.as_str())
             .unwrap_or(default_save_dir);
-        let output_path = std::path::Path::new(save_dir)
-            .join(&filename)
+        let desired_path = std::path::Path::new(save_dir).join(&filename);
+        let output_path = FileNameGenerator::resolve_unique_path(&desired_path)
             .to_string_lossy()
             .to_string();
         let cancel_token = Arc::new(AtomicBool::new(false));
@@ -691,6 +692,9 @@ impl DaemonManager {
         app_handle: Option<&AppHandle>,
     ) -> Vec<WatchTarget> {
         let targets_snapshot = { self.targets.lock().await.clone() };
+        if !self.is_running.load(Ordering::Relaxed) {
+            return targets_snapshot;
+        }
         let now_str = chrono::Local::now().format("%H:%M:%S").to_string();
         let now_epoch = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1187,12 +1191,10 @@ impl DaemonManager {
                     60
                 } else {
                     idle_cycles = idle_cycles.saturating_add(1);
-                    // Adaptive backoff: 25s for the first 3 idle checks, then 35s -> 45s -> 55s max
+                    // Adaptive backoff: 25s for the first 4 idle checks, then 35s max so live starts are caught promptly
                     match idle_cycles {
-                        0..=3 => 25,
-                        4..=7 => 35,
-                        8..=12 => 45,
-                        _ => 55,
+                        0..=4 => 25,
+                        _ => 35,
                     }
                 };
                 tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
