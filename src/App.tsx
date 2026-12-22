@@ -150,6 +150,7 @@ export default function App() {
   const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
   const [updateProgressPct, setUpdateProgressPct] = useState<number>(0);
   const [updateMessage, setUpdateMessage] = useState<string>("");
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState<boolean>(false);
 
   const pushRecentSearch = useCallback((term: string) => {
     const clean = term.trim();
@@ -2038,23 +2039,8 @@ prev
         setAvailableUpdate(update);
         setUpdateCheckState("available");
         setUpdateMessage(`Nueva versión disponible: v${update.version}`);
-        if (silent) {
-          showToast(
-            `Actualización disponible (v${update.version})`,
-            "Haz clic aquí para ir a Ajustes → Actualizaciones e instalarla.",
-            "info",
-            {
-              actionLabel: "Ir a Actualizaciones",
-              durationMs: 9000,
-              onClick: () => {
-                setActiveTab("settings");
-                setSettingsSubTab("general");
-                setTimeout(() => {
-                  document.getElementById("twikhub-updates-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }, 80);
-              },
-            }
-          );
+        if (!silent) {
+          setUpdateBannerDismissed(false);
         }
       } else {
         setAvailableUpdate(null);
@@ -6225,7 +6211,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.16</span>
+                  <span>TwikHub v1.0.17</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -6233,6 +6219,98 @@ pushRecentSearch(raw);
           </div>
         </div>
       </header>
+
+      {/* Static Update Announcement Banner (stays visible until updated or dismissed for this session) */}
+      {availableUpdate && !updateBannerDismissed && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            padding: "8px 18px",
+            background: "linear-gradient(90deg, rgba(145, 70, 255, 0.16), rgba(59, 130, 246, 0.12))",
+            borderBottom: "1px solid var(--border-color)",
+            fontSize: "12.5px",
+            color: "var(--text-main)",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: "14px" }}>🚀</span>
+            <span style={{ fontWeight: 700 }}>
+              {updateCheckState === "downloading"
+                ? `Descargando actualización v${availableUpdate.version}... (${updateProgressPct}%)`
+                : `Nueva versión disponible: TwikHub v${availableUpdate.version}`}
+            </span>
+            {updateCheckState === "downloading" && (
+              <div
+                style={{
+                  width: "120px",
+                  height: "6px",
+                  borderRadius: "999px",
+                  background: "rgba(255,255,255,0.12)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${updateProgressPct}%`,
+                    height: "100%",
+                    background: "var(--accent-theme)",
+                    transition: "width 0.2s ease",
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <button
+              type="button"
+              className="ai-btn-primary"
+              style={{ padding: "5px 12px", fontSize: "11.5px" }}
+              disabled={updateCheckState === "downloading"}
+              onClick={handleInstallUpdate}
+            >
+              {updateCheckState === "downloading" ? `Instalando ${updateProgressPct}%...` : "Actualizar ahora"}
+            </button>
+            <button
+              type="button"
+              className="ai-btn-secondary"
+              style={{ padding: "5px 10px", fontSize: "11.5px" }}
+              onClick={() => {
+                setActiveTab("settings");
+                setSettingsSubTab("general");
+                setTimeout(() => {
+                  document.getElementById("twikhub-updates-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }, 80);
+              }}
+            >
+              Ver en Ajustes
+            </button>
+            <button
+              type="button"
+              aria-label="Cerrar aviso de actualización"
+              title="Cerrar aviso por esta sesión"
+              onClick={() => setUpdateBannerDismissed(true)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                fontSize: "15px",
+                lineHeight: 1,
+                padding: "4px 6px",
+                borderRadius: "6px",
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Expandable Universal Search & URL Input Strip (when toggled outside Explorar) */}
       {isSearchStripOpen && !isExplorePillar && (
