@@ -6180,7 +6180,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.14</span>
+                  <span>TwikHub v1.0.15</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>

@@ -420,9 +420,9 @@ impl FfmpegEngine {
     }
 
     pub fn escape_drawtext_value(text: &str) -> String {
-        text.replace('\\', "\\\\")
-            .replace('\'', "\\'")
-            .replace(':', "\\:")
+        text.replace('\\', "\\\\\\\\")
+            .replace('\'', "\\\\\\'")
+            .replace(':', "\\\\:")
             .replace('[', "\\[")
             .replace(']', "\\]")
             .replace(',', "\\,")

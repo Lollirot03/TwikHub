@@ -35,6 +35,26 @@ jobs:
       - name: Frontend typecheck & build
         run: npm run build
 
+      - name: Download & verify FFmpeg for real filter tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path resources/bin | Out-Null
+          $zipPath = "$env:TEMP\ffmpeg-essentials.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zipPath
+          $expectedFfHash = (Invoke-RestMethod -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256").Trim().Split()[0].ToLower()
+          if (-not $expectedFfHash -or $expectedFfHash.Length -ne 64) {
+            throw "Invalid or missing FFmpeg SHA256 checksum from gyan.dev"
+          }
+          $actualFfHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          if ($actualFfHash -ne $expectedFfHash) {
+            throw "FFmpeg SHA256 mismatch: expected $expectedFfHash, got $actualFfHash"
+          }
+          $extractDir = "$env:TEMP\ffmpeg-extract"
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $ffmpegExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          if (-not $ffmpegExe) { throw "ffmpeg.exe missing in archive" }
+          Copy-Item $ffmpegExe.FullName "resources/bin/ffmpeg.exe" -Force
+
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 

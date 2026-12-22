@@ -831,10 +831,11 @@ mod tests {
     fn real_ffmpeg_handles_all_special_subtitle_paths_and_drawtext() {
         let engine = FfmpegEngine::new();
         let ffmpeg_path = engine.get_path();
-        if !ffmpeg_path.exists() {
-            // In CI before binary download step, fallback to repo resources/bin if present
-            return;
-        }
+        assert!(
+            ffmpeg_path.exists(),
+            "FFmpeg binary not found at {:?}; CI and local tests require ffmpeg.exe",
+            ffmpeg_path
+        );
 
         let base = std::env::temp_dir().join(format!(
             "twikhub_ff_esc_{}",
@@ -890,29 +891,86 @@ mod tests {
             }
         }
 
-        for text in ["O'Brien 100%: live", "[clip], a;b \\ c", "Hola\nMundo 🔥"] {
-            let safe = FfmpegEngine::escape_drawtext_value(text);
-            let mut cmd = std::process::Command::new(ffmpeg_path);
-            cmd.args([
-                "-v",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=black:s=320x240:d=0.1",
-                "-vf",
-                &format!("drawtext=text={}:expansion=none:fontcolor=white", safe),
-                "-f",
-                "null",
-                if cfg!(windows) { "NUL" } else { "/dev/null" },
-            ]);
-            let out = cmd.output().unwrap();
+        // Pixel-for-pixel drawtext verification against textfile= reference
+        let ref_txt_path = base.join("ref.txt");
+        let ref_txt_escaped = FfmpegEngine::escape_filter_path(&ref_txt_path.to_string_lossy());
+        for (idx, text) in [
+            "O'Brien 100%: live",
+            "[clip], a;b \\ c",
+            "O'Brien 100%: [clip], a;b \\ c",
+            "Hola\nMundo 🔥",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let normalized_expected = text.replace('\r', "").replace('\n', " ");
+            std::fs::write(&ref_txt_path, normalized_expected.as_bytes()).unwrap();
+
+            let ref_png = base.join(format!("ref_{}.png", idx));
+            let tst_png = base.join(format!("tst_{}.png", idx));
+
+            let ref_out = std::process::Command::new(ffmpeg_path)
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=480x120:d=0.1",
+                    "-vf",
+                    &format!(
+                        "drawtext=textfile={}:expansion=none:fontcolor=white:fontsize=24:x=10:y=40",
+                        ref_txt_escaped
+                    ),
+                    "-vframes",
+                    "1",
+                    ref_png.to_str().unwrap(),
+                ])
+                .output()
+                .unwrap();
             assert!(
-                out.status.success(),
-                "FFmpeg drawtext failed for {:?}: {}",
+                ref_out.status.success(),
+                "FFmpeg reference drawtext failed for {:?}: {}",
                 text,
-                String::from_utf8_lossy(&out.stderr)
+                String::from_utf8_lossy(&ref_out.stderr)
+            );
+
+            let safe = FfmpegEngine::escape_drawtext_value(text);
+            let tst_out = std::process::Command::new(ffmpeg_path)
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=480x120:d=0.1",
+                    "-vf",
+                    &format!(
+                        "drawtext=text={}:expansion=none:fontcolor=white:fontsize=24:x=10:y=40",
+                        safe
+                    ),
+                    "-vframes",
+                    "1",
+                    tst_png.to_str().unwrap(),
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                tst_out.status.success(),
+                "FFmpeg drawtext failed for {:?} (escaped: {}): {}",
+                text,
+                safe,
+                String::from_utf8_lossy(&tst_out.stderr)
+            );
+
+            let ref_bytes = std::fs::read(&ref_png).unwrap();
+            let tst_bytes = std::fs::read(&tst_png).unwrap();
+            assert_eq!(
+                ref_bytes, tst_bytes,
+                "Rendered drawtext frame did not match textfile= reference pixel-for-pixel for {:?} (escaped: {})",
+                text, safe
             );
         }
 
