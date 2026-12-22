@@ -43,9 +43,6 @@ jobs:
       - name: Typecheck & build frontend
         run: npm run build
 
-      - name: Run Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
       - name: Download & verify FFmpeg, FFprobe, yt-dlp & gallery-dl standalone binaries
         shell: pwsh
         env:
@@ -105,6 +102,9 @@ jobs:
             $info = Get-Item "resources/bin/$bin"
             if ($info.Length -lt 1000000) { throw "$bin is suspiciously small ($($info.Length) bytes)" }
           }
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build and publish Tauri release (NSIS, MSI, Updater & latest.json)
         uses: tauri-apps/tauri-action@v0
