@@ -69,6 +69,8 @@ pub struct KickClip {
     pub created_at: String,
     pub views: u64,
     pub clip_url: String,
+    pub vod_id: Option<String>,
+    pub vod_offset_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +91,8 @@ pub struct KickClipDetail {
     pub channel_slug: String,
     pub channel_display_name: String,
     pub game_name: String,
+    pub vod_id: Option<String>,
+    pub vod_offset_seconds: Option<u64>,
 }
 
 #[derive(Clone, Default)]
@@ -97,6 +101,29 @@ pub struct KickClient;
 impl KickClient {
     pub fn new() -> Self {
         Self
+    }
+
+    /// Extracts VOD ID and start offset (seconds) from a Kick clip JSON object when available
+    fn extract_clip_vod(item: &serde_json::Value) -> (Option<String>, Option<u64>) {
+        let vod_id = item
+            .get("vod")
+            .and_then(|v| v.get("id"))
+            .and_then(|id| {
+                id.as_str()
+                    .map(|s| s.trim().to_string())
+                    .or_else(|| id.as_u64().map(|n| n.to_string()))
+            })
+            .filter(|s| !s.is_empty());
+
+        let vod_offset_seconds = item
+            .get("vod_starts_at")
+            .or_else(|| item.get("vod").and_then(|v| v.get("starts_at")))
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_f64().map(|f| f.max(0.0).round() as u64))
+            });
+
+        (vod_id, vod_offset_seconds)
     }
 
     /// Extracts thumbnail or image URL whether returned as a string, {"src": "..."}, or {"url": "..."}
@@ -584,6 +611,7 @@ impl KickClient {
             let created_at = item.get("created_at").and_then(|c| c.as_str()).unwrap_or("").to_string();
             let views = item.get("views").and_then(|v| v.as_u64()).unwrap_or(0);
             let clip_url = item.get("clip_url").and_then(|u| u.as_str()).unwrap_or("").to_string();
+            let (vod_id, vod_offset_seconds) = Self::extract_clip_vod(item);
 
             clips.push(KickClip {
                 id,
@@ -593,6 +621,8 @@ impl KickClient {
                 created_at,
                 views,
                 clip_url,
+                vod_id,
+                vod_offset_seconds,
             });
         }
 
@@ -756,6 +786,7 @@ impl KickClient {
                     .and_then(|n| n.as_str())
                     .unwrap_or("Kick")
                     .to_string();
+                let (vod_id, vod_offset_seconds) = Self::extract_clip_vod(clip_obj);
 
                 return Ok(KickClipDetail {
                     id,
@@ -768,6 +799,8 @@ impl KickClient {
                     channel_slug: slug_val,
                     channel_display_name: disp,
                     game_name,
+                    vod_id,
+                    vod_offset_seconds,
                 });
             }
         }
@@ -788,6 +821,8 @@ impl KickClient {
                             channel_slug: slug.clone(),
                             channel_display_name: slug,
                             game_name: "Kick".to_string(),
+                            vod_id: found.vod_id,
+                            vod_offset_seconds: found.vod_offset_seconds,
                         });
                     }
                     if page.next_cursor.is_none() {

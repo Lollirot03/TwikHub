@@ -14,6 +14,13 @@ export interface NativeMediaEntry {
   thumbnailUrl?: string;
   browserUrl?: string;
   localPath?: string;
+  vodId?: string | null;
+  vodOffsetSeconds?: number | null;
+  returnToClip?: {
+    entry: NativeMediaEntry;
+    items?: NativeMediaEntry[];
+    index?: number;
+  };
   rawItem?: any;
 }
 
@@ -27,6 +34,7 @@ export interface NativePlayerState {
   isHls: boolean;
   qualities: StreamQuality[];
   selectedQualityUrl: string;
+  initialTimeSeconds?: number;
   mode: "modal" | "theater" | "mini";
 }
 
@@ -39,6 +47,8 @@ interface NativePlayerModalProps {
   onNavigate?: (entry: NativeMediaEntry, index: number) => void;
   onOpenBrowserUrl: (url: string) => void;
   onDownload?: (entry: NativeMediaEntry) => void;
+  onOpenFullVod?: (entry: NativeMediaEntry) => void;
+  onReturnToClip?: () => void;
   onEditInStudio?: (path: string) => void;
 }
 
@@ -53,6 +63,8 @@ export function NativePlayerModal({
   onNavigate,
   onOpenBrowserUrl,
   onDownload,
+  onOpenFullVod,
+  onReturnToClip,
   onEditInStudio,
 }: NativePlayerModalProps) {
   const [speed, setSpeed] = useState<number>(1);
@@ -283,6 +295,7 @@ export function NativePlayerModal({
               isHls={player.isHls}
               posterUrl={player.entry.thumbnailUrl}
               playbackRate={speed}
+              initialTimeSeconds={player.initialTimeSeconds}
               isLive={player.entry.kind === "stream"}
               compact={isMini}
               enableGlobalKeyboard={!isMini}
@@ -375,6 +388,48 @@ export function NativePlayerModal({
                   )}
                 </>
               )}
+
+              {player.entry.returnToClip && onReturnToClip && (
+                <button
+                  type="button"
+                  className="ai-btn-secondary"
+                  style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                  onClick={onReturnToClip}
+                >
+                  ↩ Volver al clip
+                </button>
+              )}
+
+              {player.entry.kind === "clip" && onOpenFullVod && (() => {
+                const clipVodId = player.entry.vodId || player.entry.rawItem?.vod_id;
+                if (clipVodId) {
+                  return (
+                    <button
+                      type="button"
+                      className="ai-btn-secondary"
+                      style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                      onClick={() => onOpenFullVod(player.entry)}
+                      title="Abrir el VOD completo en el segundo exacto de este clip"
+                    >
+                      🎬 Ver video completo
+                    </button>
+                  );
+                }
+                if (!player.loading) {
+                  return (
+                    <button
+                      type="button"
+                      className="ai-btn-secondary"
+                      style={{ padding: "5px 10px", fontSize: "11.5px", opacity: 0.5, cursor: "not-allowed" }}
+                      disabled
+                      title="El VOD completo de este clip no está disponible (borrado o sin archivo)"
+                    >
+                      🎬 VOD no disponible
+                    </button>
+                  );
+                }
+                return null;
+              })()}
 
               {player.entry.kind !== "local" && onDownload && (
                 <button

@@ -1704,6 +1704,7 @@ path: dir,
       mode?: "modal" | "theater" | "mini";
       initialQualities?: StreamQuality[];
       selectedUrl?: string;
+      initialTimeSeconds?: number;
     }
   ) => {
     const reqId = ++nativePlayerReqIdRef.current;
@@ -1755,6 +1756,7 @@ path: dir,
         isHls: entry.kind !== "clip" || url.includes(".m3u8"),
         qualities: sorted,
         selectedQualityUrl: url,
+        initialTimeSeconds: options?.initialTimeSeconds,
         mode: options?.mode || "modal",
       });
       return;
@@ -1770,6 +1772,7 @@ path: dir,
       isHls: false,
       qualities: [],
       selectedQualityUrl: "",
+      initialTimeSeconds: options?.initialTimeSeconds,
       mode: options?.mode || "modal",
     });
 
@@ -1780,10 +1783,30 @@ path: dir,
 
       if (plat === "twitch") {
         if (entry.kind === "clip") {
+          const clipSlug = entry.rawItem?.slug || entry.id;
           quals = await invoke<StreamQuality[]>("get_twitch_clip_qualities", {
-            slug: entry.rawItem?.slug || entry.id,
+            slug: clipSlug,
           });
           isHls = Boolean(quals[0]?.url?.includes(".m3u8"));
+          if (entry.vodId === undefined && !entry.rawItem?.vod_id) {
+            invoke<any>("get_twitch_clip_info", { slug: clipSlug })
+              .then((info) => {
+                if (reqId !== nativePlayerReqIdRef.current || !info) return;
+                setNativePlayer((prev) =>
+                  prev && prev.entry.id === entry.id
+                    ? {
+                        ...prev,
+                        entry: {
+                          ...prev.entry,
+                          vodId: info.vod_id ?? null,
+                          vodOffsetSeconds: info.vod_offset_seconds ?? null,
+                        },
+                      }
+                    : prev
+                );
+              })
+              .catch(() => {});
+          }
         } else if (entry.kind === "vod") {
           quals = await invoke<StreamQuality[]>("get_twitch_vod_qualities", {
             vodId: String(entry.id),
@@ -1801,6 +1824,28 @@ path: dir,
           if (clipUrl) {
             quals = [{ name: "Original", resolution: "Original", fps: 60, bandwidth: 0, url: clipUrl }];
             isHls = clipUrl.includes(".m3u8");
+          }
+          if (entry.vodId === undefined && !entry.rawItem?.vod_id) {
+            invoke<any>("get_kick_clip_info", {
+              clipId: entry.id,
+              channelSlug: entry.rawItem?.channelLogin || entry.rawItem?.channel_slug || channel?.login || null,
+            })
+              .then((info) => {
+                if (reqId !== nativePlayerReqIdRef.current || !info) return;
+                setNativePlayer((prev) =>
+                  prev && prev.entry.id === entry.id
+                    ? {
+                        ...prev,
+                        entry: {
+                          ...prev.entry,
+                          vodId: info.vod_id ?? null,
+                          vodOffsetSeconds: info.vod_offset_seconds ?? null,
+                        },
+                      }
+                    : prev
+                );
+              })
+              .catch(() => {});
           }
         } else if (entry.kind === "vod") {
           quals = await invoke<StreamQuality[]>("get_kick_video_qualities", {
@@ -6180,7 +6225,7 @@ pushRecentSearch(raw);
                   <span>Minimizar a bandeja</span>
                 </button>
                 <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.15</span>
+                  <span>TwikHub v1.0.16</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -7232,6 +7277,8 @@ pushRecentSearch(raw);
                           platform === "twitch"
                                     ? (clipItem.clip_url || `https://clips.twitch.tv/${clipItem.slug || clipItem.id}`)
                                     : `https://kick.com/${channel.login}/clips/${clipItem.id}`,
+                                vodId: clipItem.vod_id || undefined,
+                                vodOffsetSeconds: clipItem.vod_offset_seconds ?? undefined,
                                 rawItem: { ...clipItem, channelLogin: channel?.login, channelDisplayName: channel?.display_name, platform },
                               }));
                               return filteredClips.map((c, cIdx) => (
@@ -10423,6 +10470,64 @@ pushRecentSearch(raw);
             openNativePlayer(entry, nativePlayer?.items, idx, { mode: nativePlayer?.mode || "modal" })
           }
           onOpenBrowserUrl={openBrowserUrl}
+          onOpenFullVod={(clipEntry) => {
+            const raw = clipEntry.rawItem || {};
+            const vodId = clipEntry.vodId || raw.vod_id;
+            if (!vodId) return;
+            const offsetSecs = Math.max(
+              0,
+              Math.round(Number(clipEntry.vodOffsetSeconds ?? raw.vod_offset_seconds ?? 0) || 0)
+            );
+            const plat = clipEntry.platform === "kick" ? "kick" : "twitch";
+            const chLogin = raw.channelLogin || raw.channel_slug || raw.login || channel?.login || "";
+            const h = Math.floor(offsetSecs / 3600);
+            const m = Math.floor((offsetSecs % 3600) / 60);
+            const s = offsetSecs % 60;
+            const twitchTs = `${h}h${m}m${s}s`;
+            const browserUrl =
+              plat === "twitch"
+                ? `https://www.twitch.tv/videos/${vodId}?t=${twitchTs}`
+                : chLogin
+                  ? `https://kick.com/${chLogin}/videos/${vodId}?t=${offsetSecs}`
+                  : `https://kick.com/video/${vodId}`;
+
+            openNativePlayer(
+              {
+                kind: "vod",
+                id: String(vodId),
+                title: `VOD completo • ${clipEntry.title}`,
+                subtitle: `${clipEntry.subtitle || chLogin} • desde ${h > 0 ? `${h}:` : ""}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`,
+                platform: plat,
+                thumbnailUrl: clipEntry.thumbnailUrl,
+                browserUrl,
+                returnToClip: {
+                  entry: clipEntry,
+                  items: nativePlayer?.items,
+                  index: nativePlayer?.index,
+                },
+                rawItem: {
+                  ...raw,
+                  id: String(vodId),
+                  title: `VOD completo • ${clipEntry.title}`,
+                  channelLogin: chLogin,
+                  channelDisplayName: raw.channelDisplayName || channel?.display_name || chLogin,
+                },
+              },
+              undefined,
+              undefined,
+              {
+                mode: nativePlayer?.mode || "modal",
+                initialTimeSeconds: offsetSecs,
+              }
+            );
+          }}
+          onReturnToClip={() => {
+            const ret = nativePlayer?.entry.returnToClip;
+            if (!ret) return;
+            openNativePlayer(ret.entry, ret.items, ret.index, {
+              mode: nativePlayer?.mode || "modal",
+            });
+          }}
           onDownload={(entry) => {
             if (entry.kind === "web" && entry.rawItem) {
               setNativePlayer(null);

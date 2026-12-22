@@ -68,6 +68,8 @@ pub struct TwitchClip {
     pub created_at: String,
     pub view_count: u64,
     pub curator_name: String,
+    pub vod_id: Option<String>,
+    pub vod_offset_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +92,8 @@ pub struct TwitchClipDetail {
     pub channel_login: String,
     pub channel_display_name: String,
     pub game_name: String,
+    pub vod_id: Option<String>,
+    pub vod_offset_seconds: Option<u64>,
     pub qualities: Vec<StreamQuality>,
 }
 
@@ -730,6 +734,10 @@ impl TwitchClient {
                               curator {{
                                 displayName
                               }}
+                              video {{
+                                id
+                              }}
+                              videoOffsetSeconds
                             }}
                           }}
                         }}
@@ -779,6 +787,11 @@ impl TwitchClient {
             let created_at = node["createdAt"].as_str().unwrap_or("").to_string();
             let view_count = node["viewCount"].as_u64().unwrap_or(0);
             let curator_name = node["curator"]["displayName"].as_str().unwrap_or("").to_string();
+            let vod_id = node["video"]["id"]
+                .as_str()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let vod_offset_seconds = node["videoOffsetSeconds"].as_u64();
 
             clips.push(TwitchClip {
                 id,
@@ -789,6 +802,8 @@ impl TwitchClient {
                 created_at,
                 view_count,
                 curator_name,
+                vod_id,
+                vod_offset_seconds,
             });
         }
 
@@ -1281,6 +1296,10 @@ impl TwitchClient {
                 game {
                   name
                 }
+                video {
+                  id
+                }
+                videoOffsetSeconds
                 playbackAccessToken(params: { platform: "web", playerBackend: "mediaplayer", playerType: "site" }) {
                   signature
                   value
@@ -1320,6 +1339,11 @@ impl TwitchClient {
         let channel_login = clip["broadcaster"]["login"].as_str().unwrap_or("TwitchClip").to_string();
         let channel_display_name = clip["broadcaster"]["displayName"].as_str().unwrap_or(&channel_login).to_string();
         let game_name = clip["game"]["name"].as_str().unwrap_or("Twitch").to_string();
+        let vod_id = clip["video"]["id"]
+            .as_str()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let vod_offset_seconds = clip["videoOffsetSeconds"].as_u64();
 
         let token = clip["playbackAccessToken"]["value"].as_str().unwrap_or("");
         let sig = clip["playbackAccessToken"]["signature"].as_str().unwrap_or("");
@@ -1366,6 +1390,8 @@ impl TwitchClient {
             channel_login,
             channel_display_name,
             game_name,
+            vod_id,
+            vod_offset_seconds,
             qualities,
         })
     }

@@ -68,6 +68,8 @@ export interface ClipItem {
   view_count: number;
   curator_name?: string;
   clip_url?: string;
+  vod_id?: string | null;
+  vod_offset_seconds?: number | null;
 }
 
 export interface DownloadProgress {

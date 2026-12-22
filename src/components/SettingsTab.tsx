@@ -843,7 +843,7 @@ export function SettingsTab({
                           🔄 Actualizaciones Automáticas (GitHub Releases)
                         </span>
                         <span className="badge-tag">
-                          {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.15"}
+                          {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.16"}
                         </span>
                       </div>
                       <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

@@ -60,6 +60,7 @@ interface CustomVideoSurfaceProps {
   isHls: boolean;
   posterUrl?: string;
   playbackRate?: number;
+  initialTimeSeconds?: number;
   isLive?: boolean;
   compact?: boolean;
   enableGlobalKeyboard?: boolean;
@@ -71,6 +72,7 @@ export function CustomVideoSurface({
   isHls,
   posterUrl,
   playbackRate = 1,
+  initialTimeSeconds,
   isLive = false,
   compact = false,
   enableGlobalKeyboard = false,
@@ -81,6 +83,7 @@ export function CustomVideoSurface({
   const osdTimerRef = useRef<number | null>(null);
   const hideBarTimerRef = useRef<number | null>(null);
   const clickTimerRef = useRef<number | null>(null);
+  const appliedInitialSeekRef = useRef<boolean>(false);
 
   const [volume, setVolume] = useState<number>(() => loadStoredVolume().volume);
   const [muted, setMuted] = useState<boolean>(() => loadStoredVolume().muted);
@@ -103,6 +106,14 @@ export function CustomVideoSurface({
     };
   }, [isDraggingVol]);
   const [osd, setOsd] = useState<{ icon: string; text: string; key: number } | null>(null);
+
+  useEffect(() => {
+    appliedInitialSeekRef.current = false;
+  }, [initialTimeSeconds]);
+
+  useEffect(() => {
+    if (!url) appliedInitialSeekRef.current = false;
+  }, [url]);
 
   useHlsVideo({
     videoRef,
@@ -374,7 +385,24 @@ export function CustomVideoSurface({
             const v = e.currentTarget;
             v.volume = volume;
             v.muted = muted;
-            setDuration(Number.isFinite(v.duration) ? v.duration : 0);
+            const dur = Number.isFinite(v.duration) ? v.duration : 0;
+            setDuration(dur);
+            if (!appliedInitialSeekRef.current && !isLive && initialTimeSeconds && initialTimeSeconds > 0) {
+              const target = dur > 0 ? Math.min(initialTimeSeconds, Math.max(0, dur - 0.5)) : initialTimeSeconds;
+              v.currentTime = target;
+              setCurrentTime(target);
+              appliedInitialSeekRef.current = true;
+            }
+          }}
+          onCanPlay={(e) => {
+            const v = e.currentTarget;
+            if (!appliedInitialSeekRef.current && !isLive && initialTimeSeconds && initialTimeSeconds > 0) {
+              const dur = Number.isFinite(v.duration) ? v.duration : 0;
+              const target = dur > 0 ? Math.min(initialTimeSeconds, Math.max(0, dur - 0.5)) : initialTimeSeconds;
+              v.currentTime = target;
+              setCurrentTime(target);
+              appliedInitialSeekRef.current = true;
+            }
           }}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
