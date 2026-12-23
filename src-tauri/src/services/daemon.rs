@@ -1179,6 +1179,12 @@ impl DaemonManager {
             }
             let mut idle_cycles: u32 = 0;
             while is_running_arc.load(Ordering::Relaxed) {
+                let radar_enabled = this.storage.load_config().enabled_modules.radar_24_7;
+                if !radar_enabled && !this.has_active_recordings() {
+                    idle_cycles = 0;
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    continue;
+                }
                 let active_dir = this.get_save_dir().await;
                 let updated = this.check_all_targets(&active_dir, app_handle.as_ref()).await;
                 let any_live_or_recording = updated.iter().any(|t| t.enabled && t.is_recording);

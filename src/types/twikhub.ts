@@ -200,6 +200,15 @@ export interface HistoryItem {
   file_size_bytes: number;
 }
 
+export interface EnabledModulesConfig {
+  web_downloader: boolean;
+  batch_downloader: boolean;
+  radar_24_7: boolean;
+  clip_studio: boolean;
+  subtitles_studio: boolean;
+  compressor: boolean;
+}
+
 export interface AppConfig {
   download_dir: string;
   vod_download_dir?: string;
@@ -242,6 +251,7 @@ export interface AppConfig {
   theme_mode?: "omni_dark" | "midnight" | "light" | "solarized" | "tonho";
   clipboard_watcher?: boolean;
   min_free_disk_gb?: number;
+  enabled_modules?: EnabledModulesConfig;
 }
 
 export interface ToastItem {

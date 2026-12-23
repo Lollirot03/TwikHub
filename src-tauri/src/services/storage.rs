@@ -24,6 +24,35 @@ pub struct HistoryItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnabledModules {
+    #[serde(default = "default_true")]
+    pub web_downloader: bool,
+    #[serde(default = "default_true")]
+    pub batch_downloader: bool,
+    #[serde(default = "default_true")]
+    pub radar_24_7: bool,
+    #[serde(default = "default_true")]
+    pub clip_studio: bool,
+    #[serde(default = "default_true")]
+    pub subtitles_studio: bool,
+    #[serde(default = "default_true")]
+    pub compressor: bool,
+}
+
+impl Default for EnabledModules {
+    fn default() -> Self {
+        Self {
+            web_downloader: true,
+            batch_downloader: true,
+            radar_24_7: true,
+            clip_studio: true,
+            subtitles_studio: true,
+            compressor: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default = "default_download_dir")]
     pub download_dir: String,
@@ -107,6 +136,8 @@ pub struct AppConfig {
     pub clipboard_watcher: bool,
     #[serde(default)]
     pub min_free_disk_gb: Option<f64>,
+    #[serde(default)]
+    pub enabled_modules: EnabledModules,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -183,6 +214,7 @@ impl Default for AppConfig {
             theme_mode: default_theme_mode(),
             clipboard_watcher: false,
             min_free_disk_gb: None,
+            enabled_modules: EnabledModules::default(),
         }
     }
 }
