@@ -3,6 +3,27 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import {
+  ArrowUpCircle,
+  BarChart3,
+  ChevronDown,
+  Crown,
+  FolderOpen,
+  KeyRound,
+  Minimize2,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Search,
+  Settings,
+  Square,
+  Trash2,
+  User,
+  X,
+  Edit3,
+  Sparkles,
+  Download,
+} from "lucide-react";
 import "./App.css";
 import appLogo from "./assets/app-logo.png";
 import { AiSubtitleModal, PRESET_STYLES, SubtitleStyleConfig } from "./components/AiSubtitleModal";
@@ -711,7 +732,7 @@ export default function App() {
   }, [localHypeMoments, maxClipsFilter]);
 
   // Ajustes SubTabs & Extended Config
-  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "storage" | "templates" | "advanced" | "web">("general");
+  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "modules" | "storage" | "templates" | "advanced" | "web">("general");
   const [speedLimitMbps, setSpeedLimitMbps] = useState("0");
   const [postDownloadScript, setPostDownloadScript] = useState("");
   const prevLiveMapRef = useRef<Map<string, boolean> | null>(null);
@@ -5889,6 +5910,38 @@ prev
   const isStudioFocusMode = activeTab === "clip_studio" || activeTab === "subtitles_studio";
   const isExplorePillar = activeTab === "discover" || activeTab === "web_downloader" || activeTab === "batch";
 
+  const enabledModules = useMemo(
+    () => ({
+      web_downloader: config?.enabled_modules?.web_downloader ?? true,
+      batch_downloader: config?.enabled_modules?.batch_downloader ?? true,
+      radar_24_7: config?.enabled_modules?.radar_24_7 ?? true,
+      clip_studio: config?.enabled_modules?.clip_studio ?? true,
+      subtitles_studio: config?.enabled_modules?.subtitles_studio ?? true,
+      compressor: config?.enabled_modules?.compressor ?? true,
+    }),
+    [config?.enabled_modules]
+  );
+  const hasAnyStudioModule =
+    enabledModules.clip_studio || enabledModules.subtitles_studio || enabledModules.compressor;
+  const firstStudioTab: typeof activeTab = enabledModules.clip_studio
+    ? "clip_studio"
+    : enabledModules.subtitles_studio
+    ? "subtitles_studio"
+    : "compressor";
+
+  useEffect(() => {
+    if (
+      (activeTab === "web_downloader" && !enabledModules.web_downloader) ||
+      (activeTab === "batch" && !enabledModules.batch_downloader) ||
+      ((activeTab === "daemon" || activeTab === "saved") && !enabledModules.radar_24_7) ||
+      (activeTab === "clip_studio" && !enabledModules.clip_studio) ||
+      (activeTab === "subtitles_studio" && !enabledModules.subtitles_studio) ||
+      (activeTab === "compressor" && !enabledModules.compressor)
+    ) {
+      setActiveTab("discover");
+    }
+  }, [activeTab, enabledModules]);
+
   const renderUniversalSearchForm = (inline = false) => (
     <form
       className={`top-search-form ${inline ? "top-search-form-inline" : ""}`}
@@ -6069,35 +6122,39 @@ pushRecentSearch(raw);
             <span>Explorar</span>
           </button>
 
-          <button
-            type="button"
-            className={`top-dock-pill ${activeTab === "daemon" || activeTab === "saved" ? "active" : ""}`}
-            onClick={() => {
-              if (activeTab !== "daemon" && activeTab !== "saved") {
-                setActiveTab("daemon");
-              }
-            }}
-          >
-            <span>Radar 24/7</span>
-            {hasDaemonRecording && <span className="top-dock-badge rec">REC</span>}
-          </button>
+          {enabledModules.radar_24_7 && (
+            <button
+              type="button"
+              className={`top-dock-pill ${activeTab === "daemon" || activeTab === "saved" ? "active" : ""}`}
+              onClick={() => {
+                if (activeTab !== "daemon" && activeTab !== "saved") {
+                  setActiveTab("daemon");
+                }
+              }}
+            >
+              <span>Radar 24/7</span>
+              {hasDaemonRecording && <span className="top-dock-badge rec">REC</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={`top-dock-pill ${
-              activeTab === "clip_studio" || activeTab === "subtitles_studio" || activeTab === "compressor" ? "active" : ""
-            }`}
-            onClick={() => {
-              if (activeTab !== "clip_studio" && activeTab !== "subtitles_studio" && activeTab !== "compressor") {
-                setActiveTab("clip_studio");
-              }
-            }}
-          >
-            <span>Estudio</span>
-            {compressPendingOrActiveCount > 0 && (
-              <span className="top-dock-badge">{compressPendingOrActiveCount}</span>
-            )}
-          </button>
+          {hasAnyStudioModule && (
+            <button
+              type="button"
+              className={`top-dock-pill ${
+                activeTab === "clip_studio" || activeTab === "subtitles_studio" || activeTab === "compressor" ? "active" : ""
+              }`}
+              onClick={() => {
+                if (activeTab !== "clip_studio" && activeTab !== "subtitles_studio" && activeTab !== "compressor") {
+                  setActiveTab(firstStudioTab);
+                }
+              }}
+            >
+              <span>Estudio</span>
+              {compressPendingOrActiveCount > 0 && (
+                <span className="top-dock-badge">{compressPendingOrActiveCount}</span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -6110,6 +6167,34 @@ pushRecentSearch(raw);
         </nav>
 
         <div className="top-dock-actions">
+          {availableUpdate && !updateBannerDismissed && (
+            <div className="update-header-chip" role="status">
+              <button
+                type="button"
+                className="update-header-chip-btn"
+                disabled={updateCheckState === "downloading"}
+                onClick={handleInstallUpdate}
+                title={`Nueva versión TwikHub v${availableUpdate.version} disponible — clic para actualizar ahora`}
+              >
+                <ArrowUpCircle size={14} strokeWidth={2.2} />
+                <span>
+                  {updateCheckState === "downloading"
+                    ? `v${availableUpdate.version} (${updateProgressPct}%)`
+                    : `v${availableUpdate.version}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="update-header-chip-close"
+                aria-label="Cerrar aviso de actualización"
+                title="Ocultar aviso en esta sesión"
+                onClick={() => setUpdateBannerDismissed(true)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             className="kbd-pill-btn"
@@ -6117,10 +6202,7 @@ pushRecentSearch(raw);
             onClick={() => setIsCommandPaletteOpen(true)}
             title="Abrir paleta rápida de comandos, canales y URLs (Ctrl+K)"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
+            <Search size={14} strokeWidth={2} aria-hidden="true" />
             <span className="kbd-pill-label">Buscar / URL</span>
             <kbd className="kbd-cap">Ctrl+K</kbd>
           </button>
@@ -6144,20 +6226,23 @@ pushRecentSearch(raw);
                   }}
                 />
               ) : (
-                <span style={{ fontSize: "13px", paddingLeft: "4px" }}>👤</span>
+                <User size={14} strokeWidth={2} style={{ marginLeft: "4px" }} />
               )}
               <span className="profile-trigger-name">{config?.twitch_username || "Ajustes"}</span>
-              <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>▾</span>
+              <ChevronDown size={12} style={{ color: "var(--text-muted)" }} />
             </button>
 
             {isProfileMenuOpen && (
               <div className="profile-menu-popover">
                 {config?.twitch_username ? (
                   <div style={{ padding: "6px 10px 8px", borderBottom: "1px solid var(--border-color)", marginBottom: "4px" }}>
-                    <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--text-main)" }}>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-main)" }}>
                       {config.twitch_username}
                     </div>
-                    <div style={{ fontSize: "11px", color: "var(--accent-amber)" }}>👑 Sub/Turbo Activo</div>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "5px", marginTop: "2px" }}>
+                      <Crown size={12} style={{ color: "var(--accent-theme)" }} />
+                      <span>Sub/Turbo Activo</span>
+                    </div>
                   </div>
                 ) : (
                   <button
@@ -6168,7 +6253,7 @@ pushRecentSearch(raw);
                       setActiveTab("settings");
                     }}
                   >
-                    <span>🔑</span>
+                    <KeyRound size={14} />
                     <span>Conectar cuenta Twitch</span>
                   </button>
                 )}
@@ -6180,7 +6265,7 @@ pushRecentSearch(raw);
                     setActiveTab("settings");
                   }}
                 >
-                  <span>⚙️</span>
+                  <Settings size={14} />
                   <span>Ajustes &amp; Temas</span>
                 </button>
                 <button
@@ -6191,7 +6276,7 @@ pushRecentSearch(raw);
                     openStatsModal();
                   }}
                 >
-                  <span>📊</span>
+                  <BarChart3 size={14} />
                   <span>Estadísticas</span>
                 </button>
                 <button
@@ -6202,16 +6287,11 @@ pushRecentSearch(raw);
                     invoke("hide_to_tray").catch(console.warn);
                   }}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M8 3v3a2 2 0 0 1-2 2H3" />
-                    <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
-                    <path d="M3 16h3a2 2 0 0 1 2 2v3" />
-                    <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
-                  </svg>
+                  <Minimize2 size={14} />
                   <span>Minimizar a bandeja</span>
                 </button>
-                <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>TwikHub v1.0.17</span>
+                <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11.5px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span>TwikHub v1.0.18</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
               </div>
@@ -6219,98 +6299,6 @@ pushRecentSearch(raw);
           </div>
         </div>
       </header>
-
-      {/* Static Update Announcement Banner (stays visible until updated or dismissed for this session) */}
-      {availableUpdate && !updateBannerDismissed && (
-        <div
-          role="status"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-            padding: "8px 18px",
-            background: "linear-gradient(90deg, rgba(145, 70, 255, 0.16), rgba(59, 130, 246, 0.12))",
-            borderBottom: "1px solid var(--border-color)",
-            fontSize: "12.5px",
-            color: "var(--text-main)",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
-            <span style={{ fontSize: "14px" }}>🚀</span>
-            <span style={{ fontWeight: 700 }}>
-              {updateCheckState === "downloading"
-                ? `Descargando actualización v${availableUpdate.version}... (${updateProgressPct}%)`
-                : `Nueva versión disponible: TwikHub v${availableUpdate.version}`}
-            </span>
-            {updateCheckState === "downloading" && (
-              <div
-                style={{
-                  width: "120px",
-                  height: "6px",
-                  borderRadius: "999px",
-                  background: "rgba(255,255,255,0.12)",
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    width: `${updateProgressPct}%`,
-                    height: "100%",
-                    background: "var(--accent-theme)",
-                    transition: "width 0.2s ease",
-                  }}
-                />
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <button
-              type="button"
-              className="ai-btn-primary"
-              style={{ padding: "5px 12px", fontSize: "11.5px" }}
-              disabled={updateCheckState === "downloading"}
-              onClick={handleInstallUpdate}
-            >
-              {updateCheckState === "downloading" ? `Instalando ${updateProgressPct}%...` : "Actualizar ahora"}
-            </button>
-            <button
-              type="button"
-              className="ai-btn-secondary"
-              style={{ padding: "5px 10px", fontSize: "11.5px" }}
-              onClick={() => {
-                setActiveTab("settings");
-                setSettingsSubTab("general");
-                setTimeout(() => {
-                  document.getElementById("twikhub-updates-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }, 80);
-              }}
-            >
-              Ver en Ajustes
-            </button>
-            <button
-              type="button"
-              aria-label="Cerrar aviso de actualización"
-              title="Cerrar aviso por esta sesión"
-              onClick={() => setUpdateBannerDismissed(true)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "var(--text-muted)",
-                cursor: "pointer",
-                fontSize: "15px",
-                lineHeight: 1,
-                padding: "4px 6px",
-                borderRadius: "6px",
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Expandable Universal Search & URL Input Strip (when toggled outside Explorar) */}
       {isSearchStripOpen && !isExplorePillar && (
@@ -6354,20 +6342,24 @@ pushRecentSearch(raw);
               >
                 <span>Inicio En Vivo</span>
               </button>
-              <button
-                type="button"
-                className={`section-tab ${activeTab === "web_downloader" ? "active" : ""}`}
-                onClick={() => setActiveTab("web_downloader")}
-              >
-                <span>Web &amp; Redes</span>
-              </button>
-              <button
-                type="button"
-                className={`section-tab ${activeTab === "batch" ? "active" : ""}`}
-                onClick={() => setActiveTab("batch")}
-              >
-                <span>Descarga por Lotes</span>
-              </button>
+              {enabledModules.web_downloader && (
+                <button
+                  type="button"
+                  className={`section-tab ${activeTab === "web_downloader" ? "active" : ""}`}
+                  onClick={() => setActiveTab("web_downloader")}
+                >
+                  <span>Web &amp; Redes</span>
+                </button>
+              )}
+              {enabledModules.batch_downloader && (
+                <button
+                  type="button"
+                  className={`section-tab ${activeTab === "batch" ? "active" : ""}`}
+                  onClick={() => setActiveTab("batch")}
+                >
+                  <span>Descarga por Lotes</span>
+                </button>
+              )}
             </div>
             <div className="section-tabs-search-slot">
               {renderUniversalSearchForm(true)}
@@ -6400,32 +6392,38 @@ pushRecentSearch(raw);
             </button>
           </div>
         )}
-        {(activeTab === "clip_studio" || activeTab === "subtitles_studio" || activeTab === "compressor") && (
+        {(activeTab === "clip_studio" || activeTab === "subtitles_studio" || activeTab === "compressor") && hasAnyStudioModule && (
           <div className="section-tabs-bar">
-            <button
-              type="button"
-              className={`section-tab ${activeTab === "clip_studio" ? "active" : ""}`}
-              onClick={() => setActiveTab("clip_studio")}
-            >
-              <span>Clips 9:16</span>
-            </button>
-            <button
-              type="button"
-              className={`section-tab ${activeTab === "subtitles_studio" ? "active" : ""}`}
-              onClick={() => setActiveTab("subtitles_studio")}
-            >
-              <span>Subtítulos Alfa (SRT)</span>
-            </button>
-            <button
-              type="button"
-              className={`section-tab ${activeTab === "compressor" ? "active" : ""}`}
-              onClick={() => setActiveTab("compressor")}
-            >
-              <span>Compresor Pro</span>
-              {compressPendingOrActiveCount > 0 && (
-                <span className="section-tab-count">{compressPendingOrActiveCount}</span>
-              )}
-            </button>
+            {enabledModules.clip_studio && (
+              <button
+                type="button"
+                className={`section-tab ${activeTab === "clip_studio" ? "active" : ""}`}
+                onClick={() => setActiveTab("clip_studio")}
+              >
+                <span>Clips 9:16</span>
+              </button>
+            )}
+            {enabledModules.subtitles_studio && (
+              <button
+                type="button"
+                className={`section-tab ${activeTab === "subtitles_studio" ? "active" : ""}`}
+                onClick={() => setActiveTab("subtitles_studio")}
+              >
+                <span>Subtítulos Alfa (SRT)</span>
+              </button>
+            )}
+            {enabledModules.compressor && (
+              <button
+                type="button"
+                className={`section-tab ${activeTab === "compressor" ? "active" : ""}`}
+                onClick={() => setActiveTab("compressor")}
+              >
+                <span>Compresor Pro</span>
+                {compressPendingOrActiveCount > 0 && (
+                  <span className="section-tab-count">{compressPendingOrActiveCount}</span>
+                )}
+              </button>
+            )}
           </div>
         )}
 
@@ -7986,74 +7984,42 @@ pushRecentSearch(raw);
                           {target.category_filter && <span>• Juego: <strong style={{ color: "var(--accent-amber)" }}>"{target.category_filter}"</strong></span>}
                           {target.title_regex && <span>• Título: <strong style={{ color: "var(--accent-amber)" }}>"{target.title_regex}"</strong></span>}
                           <span style={{ maxWidth: "240px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={target.output_dir || config?.stream_download_dir || config?.download_dir || "Predeterminada"}>
-                            📁 {target.output_dir || config?.stream_download_dir || config?.download_dir || "Predeterminada"}
+                            {target.output_dir || config?.stream_download_dir || config?.download_dir || "Predeterminada"}
                           </span>
-                          <button
-                            className="tool-action-btn"
-                            style={{ padding: "2px 7px", fontSize: "10.5px" }}
-                            title="Abrir carpeta en Explorador de Windows"
-                            onClick={() => invoke("open_in_file_manager", { path: target.output_dir || config?.stream_download_dir || config?.download_dir || "" })}
-                          >
-                            📂
-                          </button>
                         </div>
                       </div>
 
-                      {/* Right: Actions */}
-                      <div className="daemon-actions-col" style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
-                        {target.is_recording && !isPostProcessing && (
-                          <>
-                            <button
-                              type="button"
-                              className="dl-action-btn"
-                              style={{ padding: "5px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}
-                              title="Finalizar descarga ahora y guardar/convertir lo grabado hasta este momento sin desactivar la regla"
-                              onClick={async () => {
-                                try {
-                                  await invoke("stop_and_save_daemon_target", { id: target.id });
-                                  showToast("Finalizando grabación", `Guardando y procesando ${target.channel}...`, "info");
-                                } catch (e) {
-                                  showToast("Error al finalizar", String(e), "error");
-                                }
-                              }}
-                            >
-                              ⏹ Guardar
-                            </button>
-                            <button
-                              type="button"
-                              className="dl-action-btn"
-                              style={{
-                                padding: "5px 10px",
-                                fontSize: "11.5px",
-                                whiteSpace: "nowrap",
-                                color: "#fca5a5",
-                                borderColor: "rgba(239, 68, 68, 0.35)",
-                                background: "rgba(239, 68, 68, 0.1)",
-                              }}
-                              title="Cancelar grabación sin guardar el archivo parcial y pausar la regla (no elimina el canal)"
-                              onClick={async () => {
-                                try {
-                                  await invoke("cancel_daemon_target", { id: target.id });
-                                  const updated = await invoke<WatchTarget[]>("get_daemon_targets");
-                                  setDaemonTargets(updated);
-                                  showToast("Grabación cancelada", `Se canceló la grabación de ${target.channel} y se pausó la regla.`, "info");
-                                } catch (e) {
-                                  showToast("Error al cancelar", String(e), "error");
-                                }
-                              }}
-                            >
-                              ✕ Cancelar
-                            </button>
-                          </>
+                      {/* Right: Single Primary Action by State + Overflow Menu */}
+                      <div className="daemon-actions-col" style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: "8px" }}>
+                        {target.is_recording && !isPostProcessing ? (
+                          <button
+                            type="button"
+                            className="ai-btn-primary"
+                            style={{ padding: "6px 12px", fontSize: "12.5px", whiteSpace: "nowrap" }}
+                            title="Finalizar descarga ahora y guardar lo grabado hasta este momento"
+                            onClick={async () => {
+                              try {
+                                await invoke("stop_and_save_daemon_target", { id: target.id });
+                                showToast("Finalizando grabación", `Guardando y procesando ${target.channel}...`, "info");
+                              } catch (e) {
+                                showToast("Error al finalizar", String(e), "error");
+                              }
+                            }}
+                          >
+                            <Square size={13} />
+                            <span>Guardar</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-thumb-save"
+                            style={{ padding: "6px 12px", fontSize: "12.5px", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                            onClick={() => handleToggleDaemonRule(target.id, target.enabled)}
+                          >
+                            {target.enabled ? <Pause size={13} /> : <Play size={13} />}
+                            <span>{target.enabled ? "Pausar" : "Reanudar"}</span>
+                          </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn-thumb-save"
-                          style={{ padding: "5px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}
-                          onClick={() => handleToggleDaemonRule(target.id, target.enabled)}
-                        >
-                          {target.enabled ? "⏸ Pausar" : "▶ Reanudar"}
-                        </button>
                         <div className="row-overflow-wrap" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
@@ -8066,10 +8032,43 @@ pushRecentSearch(raw);
                               )
                             }
                           >
-                            •••
+                            <MoreHorizontal size={15} />
                           </button>
                           {openRowMenuKey === `daemon-${target.id}` && (
                             <div className="row-overflow-menu">
+                              {target.is_recording && !isPostProcessing && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="row-overflow-item"
+                                    onClick={() => {
+                                      setOpenRowMenuKey(null);
+                                      handleToggleDaemonRule(target.id, target.enabled);
+                                    }}
+                                  >
+                                    <Pause size={14} />
+                                    <span>{target.enabled ? "Pausar regla" : "Reanudar regla"}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="row-overflow-item danger"
+                                    onClick={async () => {
+                                      setOpenRowMenuKey(null);
+                                      try {
+                                        await invoke("cancel_daemon_target", { id: target.id });
+                                        const updated = await invoke<WatchTarget[]>("get_daemon_targets");
+                                        setDaemonTargets(updated);
+                                        showToast("Grabación cancelada", `Se canceló la grabación de ${target.channel} y se pausó la regla.`, "info");
+                                      } catch (e) {
+                                        showToast("Error al cancelar", String(e), "error");
+                                      }
+                                    }}
+                                  >
+                                    <X size={14} />
+                                    <span>Cancelar grabación</span>
+                                  </button>
+                                </>
+                              )}
                               <button
                                 type="button"
                                 className="row-overflow-item"
@@ -8078,7 +8077,7 @@ pushRecentSearch(raw);
                                   setEditingDaemonRule({ ...target });
                                 }}
                               >
-                                <span>✏️</span>
+                                <Edit3 size={14} />
                                 <span>Editar regla</span>
                               </button>
                               <button
@@ -8091,7 +8090,7 @@ pushRecentSearch(raw);
                                   });
                                 }}
                               >
-                                <span>📂</span>
+                                <FolderOpen size={14} />
                                 <span>Abrir carpeta</span>
                               </button>
                               <button
@@ -8102,7 +8101,7 @@ pushRecentSearch(raw);
                                   handleRemoveDaemonRule(target.id);
                                 }}
                               >
-                                <span>🗑️</span>
+                                <Trash2 size={14} />
                                 <span>Eliminar regla</span>
                               </button>
                             </div>
@@ -8634,14 +8633,9 @@ pushRecentSearch(raw);
                     type="button"
                     className="tool-action-btn"
                     style={{
-                      background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
-                      color: "#fff",
-                      border: "none",
-                      fontWeight: 700,
                       display: "inline-flex",
                       alignItems: "center",
                       gap: "6px",
-                      boxShadow: "0 4px 12px rgba(37, 99, 235, 0.35)"
                     }}
                     onClick={() => {
                       const snap = captureCurrentVideoSnapshot();
@@ -8650,7 +8644,21 @@ pushRecentSearch(raw);
                     }}
                     title="Abrir editor completo de subtítulos con IA (Whisper), personalización visual y previsualización 9:16"
                   >
-                    <span>✨ Subtítulos con IA (Whisper)</span>
+                    <Sparkles size={14} />
+                    <span>Subtítulos con IA (Whisper)</span>
+                  </button>
+                )}
+                {clipInput && (
+                  <button
+                    type="button"
+                    className="ai-btn-primary"
+                    style={{ marginLeft: "auto", padding: "7px 14px", fontSize: "12.5px", whiteSpace: "nowrap" }}
+                    disabled={isClipping}
+                    onClick={handleExportProFramedClip}
+                    title="Exportar clip editado con el formato y capas actuales"
+                  >
+                    <Download size={14} />
+                    <span>{isClipping ? "Exportando..." : "Exportar Clip Pro"}</span>
                   </button>
                 )}
               </div>
@@ -8754,12 +8762,23 @@ pushRecentSearch(raw);
                     }}
                   />
 
-                  {/* Readout bar */}
-                  <div className="crop-readout-bar">
+                  {/* Separated Status Bar */}
+                  <div
+                    className="crop-readout-bar"
+                    style={{
+                      marginTop: "10px",
+                      padding: "8px 12px",
+                      borderRadius: "8px",
+                      background: "var(--bg-secondary)",
+                      border: "1px solid var(--border-color)",
+                      fontSize: "12.5px",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
                     <span>
-                      Lienzo: <strong>{studioComp.aspect_ratio}</strong> ({getCanvasDimensions(studioComp.aspect_ratio).width}x{getCanvasDimensions(studioComp.aspect_ratio).height}) • Capas Vídeo: <strong>{studioComp.video_layers.length}</strong> • Fondo: <strong>{studioComp.background.kind.toUpperCase()}</strong> • Tramos: <strong>{clipSegments.length}</strong>
+                      Lienzo: <strong>{studioComp.aspect_ratio}</strong> ({getCanvasDimensions(studioComp.aspect_ratio).width}×{getCanvasDimensions(studioComp.aspect_ratio).height}) • Capas: <strong>{studioComp.video_layers.length}</strong> • Fondo: <strong>{studioComp.background.kind.toUpperCase()}</strong> • Tramos: <strong>{clipSegments.length}</strong>
                     </span>
-                    <span>{videoMeta ? `${videoMeta.width}x${videoMeta.height} @ ${videoMeta.fps.toFixed(0)}fps` : "1920x1080 @ 60fps"}</span>
+                    <span>{videoMeta ? `${videoMeta.width}×${videoMeta.height} @ ${videoMeta.fps.toFixed(0)}fps` : "1920×1080 @ 60fps"}</span>
                   </div>
 
                   {/* Filmstrip Scrubber Track with Hover Preview Tooltip */}
@@ -10282,6 +10301,7 @@ pushRecentSearch(raw);
               setContextMenu={setContextMenu}
               loadVideoFromPath={loadVideoFromPath}
               showToast={showToast}
+              enabledModules={enabledModules}
             />
           )}
 
@@ -10306,6 +10326,7 @@ pushRecentSearch(raw);
               speedLimitMbps={speedLimitMbps}
               handleUpdateGlobalSpeedLimit={handleUpdateGlobalSpeedLimit}
               hasActiveDownloads={Object.values(downloads).some((d) => !d.is_finished)}
+              hasDaemonRecording={hasDaemonRecording}
               customToken={customToken}
               setCustomToken={setCustomToken}
               loginMessage={loginMessage}
@@ -10630,10 +10651,14 @@ pushRecentSearch(raw);
       platform: plat,
             });
           }}
-          onEditInStudio={(path) => {
-            setActiveTab("clip_studio");
-            loadVideoFromPath(path);
-          }}
+          onEditInStudio={
+            enabledModules.clip_studio
+              ? (path) => {
+                  setActiveTab("clip_studio");
+                  loadVideoFromPath(path);
+                }
+              : undefined
+          }
         />
 
         {/* Batch Pre-Download Video Preview Modal */}
@@ -10738,15 +10763,29 @@ pushRecentSearch(raw);
         items={
           [
             { id: "nav-discover", label: "Inicio — Twitch & Kick", hint: "Analizar canales, VODs, clips y directos", icon: "🔍", group: "Navegación", keywords: "inicio twitch kick vivo", onSelect: () => setActiveTab("discover") },
-            { id: "nav-web", label: "Descarga Web & Redes", hint: "YouTube, Instagram, TikTok, X, .m3u8", icon: "🌐", group: "Navegación", keywords: "web redes m3u8 youtube", onSelect: () => setActiveTab("web_downloader") },
-            { id: "nav-batch", label: "Descarga por Lotes", hint: "Cola masiva desde enlaces o canal", icon: "📦", group: "Navegación", keywords: "lotes batch masiva", onSelect: () => setActiveTab("batch") },
-            { id: "nav-saved", label: "Canales Seguidos", hint: "Estado en vivo rápido de favoritos", icon: "⭐", group: "Canales", keywords: "favoritos seguidos", onSelect: () => setActiveTab("saved") },
-            { id: "nav-daemon", label: "Grabación 24/7 (Daemon)", hint: "Radar automático y descarga DVR/M3U8", icon: "⏰", group: "Canales", keywords: "daemon 24/7 auto grabar", onSelect: () => setActiveTab("daemon") },
-            { id: "nav-studio", label: "Estudio de Clips 9:16", hint: "Editor Pro vertical, recortes y efectos", icon: "✂️", group: "Estudio Pro", keywords: "clips editor vertical 9:16", onSelect: () => setActiveTab("clip_studio") },
-            { id: "nav-subs", label: "Subtítulos Alfa (SRT)", hint: "Render transparente ProRes 4444 y Whisper", icon: "💬", group: "Estudio Pro", keywords: "subtitulos srt whisper alfa", onSelect: () => setActiveTab("subtitles_studio") },
+            ...(enabledModules.web_downloader
+              ? [{ id: "nav-web", label: "Descarga Web & Redes", hint: "YouTube, Instagram, TikTok, X, .m3u8", icon: "🌐", group: "Navegación", keywords: "web redes m3u8 youtube", onSelect: () => setActiveTab("web_downloader") }]
+              : []),
+            ...(enabledModules.batch_downloader
+              ? [{ id: "nav-batch", label: "Descarga por Lotes", hint: "Cola masiva desde enlaces o canal", icon: "📦", group: "Navegación", keywords: "lotes batch masiva", onSelect: () => setActiveTab("batch") }]
+              : []),
+            ...(enabledModules.radar_24_7
+              ? [
+                  { id: "nav-saved", label: "Canales Seguidos", hint: "Estado en vivo rápido de favoritos", icon: "⭐", group: "Canales", keywords: "favoritos seguidos", onSelect: () => setActiveTab("saved") },
+                  { id: "nav-daemon", label: "Grabación 24/7 (Daemon)", hint: "Radar automático y descarga DVR/M3U8", icon: "⏰", group: "Canales", keywords: "daemon 24/7 auto grabar", onSelect: () => setActiveTab("daemon") },
+                ]
+              : []),
+            ...(enabledModules.clip_studio
+              ? [{ id: "nav-studio", label: "Estudio de Clips 9:16", hint: "Editor Pro vertical, recortes y efectos", icon: "✂️", group: "Estudio Pro", keywords: "clips editor vertical 9:16", onSelect: () => setActiveTab("clip_studio") }]
+              : []),
+            ...(enabledModules.subtitles_studio
+              ? [{ id: "nav-subs", label: "Subtítulos Alfa (SRT)", hint: "Render transparente ProRes 4444 y Whisper", icon: "💬", group: "Estudio Pro", keywords: "subtitulos srt whisper alfa", onSelect: () => setActiveTab("subtitles_studio") }]
+              : []),
             { id: "nav-queue", label: "Descargas & Cola", hint: "Progreso en tiempo real e historial", icon: "📥", group: "Cola & Compresor", keywords: "descargas cola historial", onSelect: () => setActiveTab("queue") },
-            { id: "nav-comp", label: "Compresor de Vídeo", hint: "Reducir peso en cola secuencial", icon: "🗜️", group: "Cola & Compresor", keywords: "comprimir peso hevc h264", onSelect: () => setActiveTab("compressor") },
-            { id: "nav-settings", label: "Ajustes & Motores", hint: "Temas, bandeja, ads globales y FFmpeg", icon: "⚙️", group: "Sistema", keywords: "ajustes configuracion tema ads", onSelect: () => setActiveTab("settings") },
+            ...(enabledModules.compressor
+              ? [{ id: "nav-comp", label: "Compresor de Vídeo", hint: "Reducir peso en cola secuencial", icon: "🗜️", group: "Cola & Compresor", keywords: "comprimir peso hevc h264", onSelect: () => setActiveTab("compressor") }]
+              : []),
+            { id: "nav-settings", label: "Ajustes & Motores", hint: "Temas, módulos, bandeja, ads globales y FFmpeg", icon: "⚙️", group: "Sistema", keywords: "ajustes configuracion tema ads modulos", onSelect: () => setActiveTab("settings") },
             { id: "act-tray", label: "Minimizar a la bandeja del sistema", hint: "Mantiene descargas y Daemon activos", icon: "🗕", group: "Acciones rápidas", keywords: "bandeja tray minimizar", onSelect: () => invoke("hide_to_tray").catch(console.warn) },
             { id: "act-search", label: isSearchStripOpen ? "Ocultar barra de búsqueda" : "Mostrar barra de búsqueda / URL", hint: "Buscar", icon: "🔍", group: "Acciones rápidas", keywords: "buscar url pegar", onSelect: () => setIsSearchStripOpen((p) => !p) },
           ] as CommandPaletteItem[]

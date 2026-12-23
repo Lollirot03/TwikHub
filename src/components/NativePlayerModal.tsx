@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { CornerUpLeft, Download, ExternalLink, Film, FolderOpen, Play, Scissors } from "lucide-react";
 import { StreamQuality } from "../types/twikhub";
 import { CustomVideoSurface, sortQualitiesDesc } from "./CustomVideoSurface";
 
@@ -360,30 +361,33 @@ export function NativePlayerModal({
                   <button
                     type="button"
                     className="ai-btn-secondary"
-                    style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                    style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
                     onClick={() => invoke("open_media_file", { path: player.entry.localPath }).catch(console.warn)}
                   >
-                    ▶ Sistema
+                    <Play size={13} />
+                    <span>Sistema</span>
                   </button>
                   <button
                     type="button"
                     className="ai-btn-secondary"
-                    style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                    style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
                     onClick={() => invoke("open_in_file_manager", { path: player.entry.localPath }).catch(console.warn)}
                   >
-                    📂 Carpeta
+                    <FolderOpen size={13} />
+                    <span>Carpeta</span>
                   </button>
                   {onEditInStudio && (
                     <button
                       type="button"
                       className="ai-btn-primary"
-                      style={{ padding: "5px 12px", fontSize: "11.5px" }}
+                      style={{ padding: "5px 12px", fontSize: "12px" }}
                       onClick={() => {
                         onEditInStudio(player.entry.localPath!);
                         onClose();
                       }}
                     >
-                      ✂️ Clip Studio
+                      <Scissors size={13} />
+                      <span>Clip Studio</span>
                     </button>
                   )}
                 </>
@@ -393,10 +397,11 @@ export function NativePlayerModal({
                 <button
                   type="button"
                   className="ai-btn-secondary"
-                  style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                  style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
                   onClick={onReturnToClip}
                 >
-                  ↩ Volver al clip
+                  <CornerUpLeft size={13} />
+                  <span>Volver al clip</span>
                 </button>
               )}
 
@@ -407,11 +412,12 @@ export function NativePlayerModal({
                     <button
                       type="button"
                       className="ai-btn-secondary"
-                      style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                      style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
                       onClick={() => onOpenFullVod(player.entry)}
                       title="Abrir el VOD completo en el segundo exacto de este clip"
                     >
-                      🎬 Ver video completo
+                      <Film size={13} />
+                      <span>Ver video completo</span>
                     </button>
                   );
                 }
@@ -420,11 +426,12 @@ export function NativePlayerModal({
                     <button
                       type="button"
                       className="ai-btn-secondary"
-                      style={{ padding: "5px 10px", fontSize: "11.5px", opacity: 0.5, cursor: "not-allowed" }}
+                      style={{ padding: "5px 10px", fontSize: "12px", opacity: 0.5, cursor: "not-allowed", display: "inline-flex", alignItems: "center", gap: "5px" }}
                       disabled
                       title="El VOD completo de este clip no está disponible (borrado o sin archivo)"
                     >
-                      🎬 VOD no disponible
+                      <Film size={13} />
+                      <span>VOD no disponible</span>
                     </button>
                   );
                 }
@@ -435,10 +442,11 @@ export function NativePlayerModal({
                 <button
                   type="button"
                   className="ai-btn-primary"
-                  style={{ padding: "5px 12px", fontSize: "11.5px" }}
+                  style={{ padding: "5px 12px", fontSize: "12px" }}
                   onClick={() => onDownload(player.entry)}
                 >
-                  ⚡ Descargar
+                  <Download size={13} />
+                  <span>Descargar</span>
                 </button>
               )}
 
@@ -446,10 +454,11 @@ export function NativePlayerModal({
                 <button
                   type="button"
                   className="ai-btn-secondary"
-                  style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                  style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
                   onClick={() => onOpenBrowserUrl(player.entry.browserUrl!)}
                 >
-                  🌐 Navegador ↗
+                  <ExternalLink size={13} />
+                  <span>Navegador</span>
                 </button>
               )}
             </div>

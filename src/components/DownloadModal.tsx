@@ -1,5 +1,6 @@
 import { Dispatch, SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Calendar, Clock, Download, Film, X } from "lucide-react";
 import { AppConfig, DownloadModalState, OutputFormatOption } from "../types/twikhub";
 import { formatSeconds, getFormatFileExt } from "../utils/formatters";
 
@@ -37,39 +38,45 @@ export function DownloadModal({
     <div className="modal-backdrop" onClick={() => setDownloadModal((prev) => ({ ...prev, isOpen: false }))}>
       <div className="download-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>⚡ Descargar Vídeo</h3>
-          <button className="btn-cancel" onClick={() => setDownloadModal((prev) => ({ ...prev, isOpen: false }))}>✕</button>
+          <h3 style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <Download size={16} />
+            <span>Descargar Vídeo</span>
+          </h3>
+          <button className="btn-cancel" onClick={() => setDownloadModal((prev) => ({ ...prev, isOpen: false }))} aria-label="Cerrar">
+            <X size={15} />
+          </button>
         </div>
         <div className="modal-body">
-          <div className="modal-video-preview" style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg, #181824 0%, #101016 100%)" }}>
-            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "6px", color: "var(--text-muted)" }}>
-              <span style={{ fontSize: "28px" }}>🎬</span>
-              <span style={{ fontSize: "12px", color: "#a1a1aa" }}>{downloadModal.channelDisplayName || downloadModal.channelLogin || "TwikHub Media"}</span>
+          {/* Compact Horizontal Header (saves vertical space so form & actions fit without scroll) */}
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "12px", padding: "10px", borderRadius: "10px", background: "var(--bg-secondary)", border: "1px solid var(--border-color)" }}>
+            <div style={{ position: "relative", width: "120px", height: "68px", borderRadius: "8px", overflow: "hidden", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg, #181824 0%, #101016 100%)" }}>
+              <Film size={20} style={{ color: "var(--text-muted)" }} />
+              {downloadModal.thumbnailUrl ? (
+                <img
+                  src={downloadModal.thumbnailUrl}
+                  alt=""
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.retried && downloadModal.channelLogin && downloadModal.platform !== "kick") {
+                      img.dataset.retried = "1";
+                      img.src = `https://static-cdn.jtvnw.net/previews-ttv/live_user_${downloadModal.channelLogin.toLowerCase()}-640x360.jpg`;
+                    } else {
+                      img.style.display = "none";
+                    }
+                  }}
+                />
+              ) : null}
             </div>
-            {downloadModal.thumbnailUrl ? (
-              <img
-                src={downloadModal.thumbnailUrl}
-                alt=""
-                style={{ position: "relative", zIndex: 1, width: "100%", height: "100%", objectFit: "cover" }}
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (!img.dataset.retried && downloadModal.channelLogin && downloadModal.platform !== "kick") {
-                    img.dataset.retried = "1";
-                    img.src = `https://static-cdn.jtvnw.net/previews-ttv/live_user_${downloadModal.channelLogin.toLowerCase()}-640x360.jpg`;
-                  } else {
-                    img.style.display = "none";
-                  }
-                }}
-              />
-            ) : null}
-          </div>
-
-          <div className="modal-meta-row">
-            <div className="modal-meta-text">
-              <div className="modal-meta-title">{downloadModal.title}</div>
-              <div className="modal-meta-sub">
-                <span>📅 {downloadModal.createdAt}</span>
-                <span>⏱️ {formatSeconds(downloadModal.durationSeconds)}</span>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="modal-meta-title" style={{ fontSize: "13.5px", marginBottom: "4px" }}>{downloadModal.title}</div>
+              <div className="modal-meta-sub" style={{ fontSize: "12px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <Calendar size={12} /> {downloadModal.createdAt}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontVariantNumeric: "tabular-nums" }}>
+                  <Clock size={12} /> {formatSeconds(downloadModal.durationSeconds)}
+                </span>
               </div>
             </div>
           </div>

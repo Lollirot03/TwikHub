@@ -1,8 +1,10 @@
-import { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { Dispatch, MutableRefObject, SetStateAction, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Calendar, FolderOpen, HardDrive, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors } from "lucide-react";
 import {
   AppConfig,
   DownloadProgress,
+  EnabledModulesConfig,
   HistoryItem,
   OrphanCaptureItem,
   OutputFormatOption,
@@ -63,6 +65,7 @@ interface QueueTabProps {
   setContextMenu: Dispatch<SetStateAction<{ visible: boolean; x: number; y: number; item: HistoryItem | any } | null>>;
   loadVideoFromPath: (path: string) => void;
   showToast: (title: string, message: string, type?: "success" | "error" | "info") => void;
+  enabledModules?: EnabledModulesConfig;
 }
 
 export function QueueTab({
@@ -114,7 +117,11 @@ export function QueueTab({
   setContextMenu,
   loadVideoFromPath,
   showToast,
+  enabledModules,
 }: QueueTabProps) {
+  const showStudio = enabledModules?.clip_studio ?? true;
+  const showCompressor = enabledModules?.compressor ?? true;
+  const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
   return (
     <div>
       <div className="dl-status-pills" style={{ marginBottom: "12px" }}>
@@ -1262,13 +1269,18 @@ export function QueueTab({
                     </div>
                     <div className="media-card-body">
                       <div className="media-card-title" title={item.title}>{item.title}</div>
-                      <div className="media-card-meta">
-                        <span>💾 {(item.file_size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
-                        <span>📅 {item.date}</span>
+                      <div className="media-card-meta" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                          <HardDrive size={12} /> {(item.file_size_bytes / (1024 * 1024)).toFixed(1)} MB
+                        </span>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                          <Calendar size={12} /> {item.date}
+                        </span>
                       </div>
                       <div className="media-card-actions">
                         <button
                           className="card-action-btn primary"
+                          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px" }}
                           onClick={() =>
                             setPreviewModalMedia({
                               path: item.file_path,
@@ -1278,42 +1290,76 @@ export function QueueTab({
                           }
                           title="Reproducir en visor integrado de TwikHub"
                         >
-                          ▶ Ver
+                          <Play size={13} />
+                          <span>Ver</span>
                         </button>
-                        <button
-                          className="card-action-btn"
-                          onClick={() => {
-                            setActiveTab("clip_studio");
-                            loadVideoFromPath(item.file_path);
-                          }}
-                          title="Enviar al editor de clips 9:16"
-                        >
-                          ✂️ Studio
-                        </button>
-                        <button
-                          className="card-action-btn"
-                          onClick={() => {
-                            enqueueCompressItem({ title: item.title, file_path: item.file_path });
-                            setActiveTab("compressor");
-                          }}
-                          title="Enviar a la cola del Compresor para reducir su peso"
-                        >
-                          🗜️ Comprimir
-                        </button>
-                        <button
-                          className="card-action-btn"
-                          onClick={() => handleConvertLibraryVideo(item, libraryTargetFormat as any, libraryStableSync)}
-                          title={`Encolar conversión a ${formatOutputLabel(libraryTargetFormat)}. Clic derecho para elegir otro formato o CFR.`}
-                        >
-                          🎬 Convertir
-                        </button>
-                        <button
-                          className="card-action-btn"
-                          onClick={() => invoke("open_in_file_manager", { path: item.file_path })}
-                          title="Abrir carpeta contenedora en Windows Explorer"
-                        >
-                          📂
-                        </button>
+                        {showStudio && (
+                          <button
+                            className="card-action-btn"
+                            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px" }}
+                            onClick={() => {
+                              setActiveTab("clip_studio");
+                              loadVideoFromPath(item.file_path);
+                            }}
+                            title="Enviar al editor de clips 9:16"
+                          >
+                            <Scissors size={13} />
+                            <span>Studio</span>
+                          </button>
+                        )}
+                        <div className="row-overflow-wrap" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="row-overflow-trigger"
+                            aria-label="Más acciones"
+                            title="Comprimir, convertir o abrir carpeta"
+                            onClick={() =>
+                              setOpenCardMenuId((prev) => (prev === item.id ? null : item.id))
+                            }
+                          >
+                            <MoreHorizontal size={15} />
+                          </button>
+                          {openCardMenuId === item.id && (
+                            <div className="row-overflow-menu">
+                              {showCompressor && (
+                                <button
+                                  type="button"
+                                  className="row-overflow-item"
+                                  onClick={() => {
+                                    setOpenCardMenuId(null);
+                                    enqueueCompressItem({ title: item.title, file_path: item.file_path });
+                                    setActiveTab("compressor");
+                                  }}
+                                >
+                                  <Minimize2 size={14} />
+                                  <span>Comprimir</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="row-overflow-item"
+                                onClick={() => {
+                                  setOpenCardMenuId(null);
+                                  handleConvertLibraryVideo(item, libraryTargetFormat as any, libraryStableSync);
+                                }}
+                              >
+                                <RefreshCw size={14} />
+                                <span>Convertir a {formatOutputLabel(libraryTargetFormat)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="row-overflow-item"
+                                onClick={() => {
+                                  setOpenCardMenuId(null);
+                                  invoke("open_in_file_manager", { path: item.file_path });
+                                }}
+                              >
+                                <FolderOpen size={14} />
+                                <span>Abrir carpeta</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

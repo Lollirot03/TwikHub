@@ -588,7 +588,8 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
   const handleRestyleAss = async (
     updatedPhrases = phrases,
     updatedStyle = styleConfig,
-    targetAspect = aspectRatio
+    targetAspect = aspectRatio,
+    throwOnError = false
   ): Promise<{ assPath: string; srtPath: string } | null> => {
     if (updatedPhrases.length === 0) return null;
     const range = getEffectiveRange(updatedPhrases);
@@ -626,9 +627,13 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
         return { assPath: res.ass_path, srtPath: res.srt_path };
       } else if (res && !res.success) {
         console.warn("Restyle error:", res.error);
+        if (throwOnError) {
+          throw new Error(res.error || "No se pudo generar el archivo .ass de subtítulos");
+        }
       }
     } catch (e) {
       console.error("Error al regenerar subtítulos:", e);
+      if (throwOnError) throw e;
     }
     return null;
   };
@@ -1001,7 +1006,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
       let activeAss = assPath;
       let activeSrt = srtPath;
       if (phrases.length > 0) {
-        const syncRes = await handleRestyleAss(phrases, styleConfig, aspectRatio);
+        const syncRes = await handleRestyleAss(phrases, styleConfig, aspectRatio, true);
         if (syncRes) {
           activeAss = syncRes.assPath;
           activeSrt = syncRes.srtPath;
@@ -1072,7 +1077,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
       // FORCED SYNCHRONIZATION: Ensure the ASS file is regenerated with the latest edited phrases and aspect ratio!
       let activeAssPath = assPath;
       if (phrases.length > 0) {
-        const syncRes = await handleRestyleAss(phrases, styleConfig, finalAspect);
+        const syncRes = await handleRestyleAss(phrases, styleConfig, finalAspect, true);
         if (syncRes && syncRes.assPath) {
           activeAssPath = syncRes.assPath;
         }
@@ -2604,20 +2609,17 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                 {isTranscribing ? "⏳ Transcribiendo..." : "🚀 Iniciar Transcripción con IA"}
               </button>
             )}
-            <button
-              type="button"
-              className={standalone ? "ai-btn-primary" : "ai-btn-secondary"}
-              disabled={isTranscribing || isExportingAlpha}
-              onClick={handleImportSubtitleFile}
-              style={
-                standalone
-                  ? undefined
-                  : { borderColor: "#38bdf8", color: "#bae6fd", background: "rgba(56, 189, 248, 0.14)" }
-              }
-              title="Cargar subtítulos (.srt, .vtt, .ass) para editarlos, hacerlos palabra por palabra o exportarlos con Alfa"
-            >
-              {standalone ? "📂 Subir Archivo SRT / VTT / ASS" : "📂 Importar SRT / VTT / ASS"}
-            </button>
+            {!standalone && (
+              <button
+                type="button"
+                className="ai-btn-secondary"
+                disabled={isTranscribing || isExportingAlpha}
+                onClick={handleImportSubtitleFile}
+                title="Cargar subtítulos (.srt, .vtt, .ass) para editarlos, hacerlos palabra por palabra o exportarlos con Alfa"
+              >
+                Importar SRT / VTT / ASS
+              </button>
+            )}
             {(!standalone || isExportingAlpha) && (
               <button
                 type="button"
@@ -2647,39 +2649,25 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
           <div className="ai-modal-footer-right">
             <button
               type="button"
-              className="ai-btn-secondary"
+              className={aspectRatio === "16:9" ? "ai-btn-primary" : "ai-btn-secondary"}
               disabled={isExportingAlpha}
-              style={{
-                background: isExportingAlpha && exportingAspect === "16:9" ? "rgba(168, 85, 247, 0.4)" : "rgba(168, 85, 247, 0.22)",
-                borderColor: "#a855f7",
-                color: isExportingAlpha && exportingAspect === "16:9" ? "#ffffff" : "#e9d5ff",
-                fontWeight: 600,
-                cursor: isExportingAlpha ? "not-allowed" : "pointer",
-              }}
               onClick={() => handleExportAlphaMov("16:9")}
               title="Exportar vídeo ProRes 4444 horizontal 16:9 (1920x1080) con fondo transparente para tu editor de vídeo"
             >
               {isExportingAlpha && exportingAspect === "16:9"
-                ? `⏳ Exportando Alfa (${alphaProgress ? Math.round(alphaProgress.percent) : 0}%)...`
-                : "🖥️ Exportar Alfa 16:9 (.mov ProRes)"}
+                ? `Exportando Alfa (${alphaProgress ? Math.round(alphaProgress.percent) : 0}%)...`
+                : "Exportar Alfa 16:9 (.mov ProRes)"}
             </button>
             <button
               type="button"
-              className="ai-btn-secondary"
+              className={aspectRatio === "9:16" ? "ai-btn-primary" : "ai-btn-secondary"}
               disabled={isExportingAlpha}
-              style={{
-                background: isExportingAlpha && exportingAspect === "9:16" ? "rgba(147, 51, 234, 0.4)" : "rgba(147, 51, 234, 0.16)",
-                borderColor: "#9333ea",
-                color: isExportingAlpha && exportingAspect === "9:16" ? "#ffffff" : "#c084fc",
-                fontWeight: 600,
-                cursor: isExportingAlpha ? "not-allowed" : "pointer",
-              }}
               onClick={() => handleExportAlphaMov("9:16")}
               title="Exportar vídeo ProRes 4444 vertical 9:16 (1080x1920) con fondo transparente para TikTok / Shorts"
             >
               {isExportingAlpha && exportingAspect === "9:16"
-                ? `⏳ Exportando Alfa (${alphaProgress ? Math.round(alphaProgress.percent) : 0}%)...`
-                : "📱 Exportar Alfa 9:16 (.mov)"}
+                ? `Exportando Alfa (${alphaProgress ? Math.round(alphaProgress.percent) : 0}%)...`
+                : "Exportar Alfa 9:16 (.mov)"}
             </button>
             <button
               type="button"
@@ -2688,7 +2676,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
               onClick={() => handleExportFiles("srt")}
               title="Guardar archivo de subtítulos en disco (.srt / .ass)"
             >
-              💾 Exportar SRT/ASS
+              Exportar SRT/ASS
             </button>
             {!standalone && (
               <>

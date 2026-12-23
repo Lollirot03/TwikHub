@@ -2,6 +2,7 @@ import { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AppConfig,
+  EnabledModulesConfig,
   OutputFormatOption,
   WatchTarget,
 } from "../types/twikhub";
@@ -9,7 +10,7 @@ import { StudioShortcutsConfig } from "../types/studio";
 import { formatOutputLabel } from "../utils/formatters";
 import { ShortcutsSettingsCard } from "./studio/ShortcutsSettingsCard";
 
-export type SettingsSubTab = "general" | "storage" | "templates" | "advanced" | "web";
+export type SettingsSubTab = "general" | "modules" | "storage" | "templates" | "advanced" | "web";
 
 interface SettingsTabProps {
   config: AppConfig;
@@ -28,6 +29,7 @@ interface SettingsTabProps {
   speedLimitMbps: string;
   handleUpdateGlobalSpeedLimit: (val: string | number, forceAll: boolean) => void;
   hasActiveDownloads: boolean;
+  hasDaemonRecording?: boolean;
   customToken: string;
   setCustomToken: (t: string) => void;
   loginMessage: string;
@@ -89,6 +91,15 @@ interface SettingsTabProps {
   setYtdlSponsorBlock: (s: string) => void;
   showToast: (title: string, message: string, type?: "success" | "error" | "info") => void;
 }
+
+const DEFAULT_ENABLED_MODULES: EnabledModulesConfig = {
+  web_downloader: true,
+  batch_downloader: true,
+  radar_24_7: true,
+  clip_studio: true,
+  subtitles_studio: true,
+  compressor: true,
+};
 
 export function SettingsTab({
   config,
@@ -157,6 +168,7 @@ export function SettingsTab({
   ytdlSponsorBlock,
   setYtdlSponsorBlock,
   showToast,
+  hasDaemonRecording = false,
 }: SettingsTabProps) {
   return (
     <div style={{ maxWidth: "100%", width: "100%" }}>
@@ -189,11 +201,14 @@ export function SettingsTab({
                 setSettingsSubTab("advanced");
               } else if (q.includes("yt-dlp") || q.includes("web") || q.includes("sponsor")) {
                 setSettingsSubTab("web");
+              } else if (q.includes("modul") || q.includes("módul") || q.includes("pestaña") || q.includes("herramienta")) {
+                setSettingsSubTab("modules");
               }
             }}
           />
           {[
             { id: "general", icon: "⚙️", label: "General & Apariencia" },
+            { id: "modules", icon: "🧩", label: "Módulos y Funciones" },
             { id: "storage", icon: "📁", label: "Rutas & Carpetas" },
             { id: "templates", icon: "🏷️", label: "Plantillas de Nombre" },
             { id: "advanced", icon: "🚀", label: "Motores & FFmpeg" },
@@ -843,7 +858,7 @@ export function SettingsTab({
                           🔄 Actualizaciones Automáticas (GitHub Releases)
                         </span>
                         <span className="badge-tag">
-                          {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.17"}
+                          {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.18"}
                         </span>
                       </div>
                       <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -1004,6 +1019,171 @@ export function SettingsTab({
               </div>
             </div>
           )}
+
+          {settingsSubTab === "modules" && (() => {
+            const mods: EnabledModulesConfig = {
+              ...DEFAULT_ENABLED_MODULES,
+              ...(config.enabled_modules || {}),
+            };
+            const saveModules = (nextMods: EnabledModulesConfig, toastMsg?: string) => {
+              if (!nextMods.radar_24_7 && hasDaemonRecording) {
+                showToast(
+                  "Grabación en curso",
+                  "Detén o guarda la grabación activa en Radar 24/7 antes de desactivar el módulo.",
+                  "error"
+                );
+                return;
+              }
+              const baseCfg = configRef.current || config;
+              const updated: AppConfig = { ...baseCfg, enabled_modules: nextMods };
+              configRef.current = updated;
+              setConfig(updated);
+              invoke("save_config", { config: updated }).catch(console.warn);
+              if (toastMsg) {
+                showToast("Módulos actualizados", toastMsg, "success");
+              }
+            };
+            const moduleDefs: Array<{
+              key: keyof EnabledModulesConfig;
+              title: string;
+              desc: string;
+              group: string;
+            }> = [
+              {
+                key: "web_downloader",
+                title: "Web & Redes (yt-dlp / gallery-dl)",
+                desc: "Pestaña para descargar vídeos, música y galerías de YouTube, TikTok, X, Instagram o Reddit.",
+                group: "Explorar",
+              },
+              {
+                key: "batch_downloader",
+                title: "Descarga por Lotes",
+                desc: "Cola masiva para pegar múltiples URLs de Twitch/Kick o seleccionar varios clips/VODs de golpe.",
+                group: "Explorar",
+              },
+              {
+                key: "radar_24_7",
+                title: "Radar 24/7 y Canales Seguidos",
+                desc: "Vigilancia automática en segundo plano, detector .m3u8 y vista rápida de seguidos. Al desactivarlo se pausa el sondeo.",
+                group: "Automatización",
+              },
+              {
+                key: "clip_studio",
+                title: "Estudio de Clips 9:16",
+                desc: "Editor multipista vertical/horizontal para recortar, encuadrar cámaras y exportar clips para redes.",
+                group: "Estudio",
+              },
+              {
+                key: "subtitles_studio",
+                title: "Subtítulos Alfa (SRT / IA)",
+                desc: "Editor de subtítulos transparentes ProRes 4444 y transcripción automática con Whisper/Groq/Gemini.",
+                group: "Estudio",
+              },
+              {
+                key: "compressor",
+                title: "Compresor Pro",
+                desc: "Cola de compresión HEVC/AV1/H.264 con objetivo de tamaño (Telegram <2GB, Discord) y comparador A/B.",
+                group: "Estudio",
+              },
+            ];
+
+            return (
+              <div className="settings-grid-2col">
+                <div className="settings-card" style={{ gridColumn: "1 / -1" }}>
+                  <div className="settings-card-header">
+                    <span className="settings-card-title">Módulos y Pestañas Activas</span>
+                    <span className="badge-tag">Personalizable</span>
+                  </div>
+                  <p className="settings-card-desc">
+                    Activa solo las herramientas que utilizas. Los módulos desactivados se ocultan del menú superior, sub-pestañas y paleta rápida (Ctrl+K). <strong>Explorar (Inicio)</strong>, <strong>Actividad</strong> y <strong>Ajustes</strong> permanecen siempre activos.
+                  </p>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "6px" }}>
+                    <button
+                      type="button"
+                      className="btn-thumb-save"
+                      style={{ padding: "6px 12px", fontSize: "12.5px" }}
+                      onClick={() =>
+                        saveModules(
+                          { ...DEFAULT_ENABLED_MODULES },
+                          "Se activaron todos los módulos de TwikHub."
+                        )
+                      }
+                    >
+                      Todo activado (Completo)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-thumb-save"
+                      style={{ padding: "6px 12px", fontSize: "12.5px" }}
+                      onClick={() =>
+                        saveModules(
+                          {
+                            web_downloader: true,
+                            batch_downloader: true,
+                            radar_24_7: false,
+                            clip_studio: false,
+                            subtitles_studio: false,
+                            compressor: false,
+                          },
+                          "Perfil Solo Descargador aplicado."
+                        )
+                      }
+                    >
+                      Solo Descargador
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-thumb-save"
+                      style={{ padding: "6px 12px", fontSize: "12.5px" }}
+                      onClick={() =>
+                        saveModules(
+                          {
+                            web_downloader: false,
+                            batch_downloader: false,
+                            radar_24_7: false,
+                            clip_studio: true,
+                            subtitles_studio: true,
+                            compressor: true,
+                          },
+                          "Perfil Creador / Editor aplicado."
+                        )
+                      }
+                    >
+                      Creador / Editor
+                    </button>
+                  </div>
+                </div>
+
+                {moduleDefs.map((mod) => {
+                  const enabled = mods[mod.key];
+                  return (
+                    <div key={mod.key} className="settings-card">
+                      <div className="settings-card-header">
+                        <span className="settings-card-title">{mod.title}</span>
+                        <span className="badge-tag">{mod.group}</span>
+                      </div>
+                      <p className="settings-card-desc">{mod.desc}</p>
+                      <label className="settings-checkbox-item" style={{ marginTop: "auto" }}>
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) =>
+                            saveModules({
+                              ...mods,
+                              [mod.key]: e.target.checked,
+                            })
+                          }
+                        />
+                        <div className="settings-checkbox-label">
+                          {enabled ? "Módulo visible y activo" : "Oculto de la interfaz"}
+                        </div>
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {settingsSubTab === "storage" && (
             <div className="settings-grid-2col">
