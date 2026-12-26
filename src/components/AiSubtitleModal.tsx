@@ -8,36 +8,18 @@ import {
   splitWordsIntoLines,
 } from "../utils/subtitleParser";
 
-export interface SubtitleWord {
-  word: string;
-  start: number;
-  end: number;
-}
-
-export interface SubtitlePhrase {
-  index: number;
-  start: number;
-  end: number;
-  text: string;
-  words?: SubtitleWord[];
-}
-
-export interface SubtitleStyleConfig {
-  preset: string;
-  fontFamily: string;
-  fontSize: number;
-  primaryColor: string;
-  secondaryColor: string;
-  outlineColor: string;
-  outlineWidth: number;
-  positionX: number; // 0.05 to 0.95
-  positionY: number; // 0.05 to 0.95
-  alignment: number; // 1=left, 2=center, 3=right
-  uppercase: boolean;
-  highlightActive: boolean;
-  highlightMode: "text_color" | "box";
-  animation: "bounce" | "pop_in" | "none";
-}
+import {
+  PRESET_STYLES,
+  type SubtitlePhrase,
+  type SubtitleStyleConfig,
+  type SubtitleWord,
+} from "../types/subtitles";
+export {
+  PRESET_STYLES,
+  type SubtitlePhrase,
+  type SubtitleStyleConfig,
+  type SubtitleWord,
+};
 
 interface AiSubtitleModalProps {
   isOpen: boolean;
@@ -54,106 +36,8 @@ interface AiSubtitleModalProps {
   initialConfig?: SubtitleStyleConfig;
   initialPhrases?: SubtitlePhrase[];
   standalone?: boolean;
+  onAlphaExportStateChange?: (exporting: boolean) => void;
 }
-
-export const PRESET_STYLES: Record<string, SubtitleStyleConfig> = {
-  hormozi: {
-    preset: "hormozi",
-    fontFamily: "Impact",
-    fontSize: 68,
-    primaryColor: "#FFFFFF",
-    secondaryColor: "#FFFF00", // Yellow
-    outlineColor: "#000000",
-    outlineWidth: 5.0,
-    positionX: 0.50,
-    positionY: 0.80,
-    alignment: 2,
-    uppercase: true,
-    highlightActive: true,
-    highlightMode: "text_color",
-    animation: "pop_in"
-  },
-  mrbeast: {
-    preset: "mrbeast",
-    fontFamily: "Impact",
-    fontSize: 70,
-    primaryColor: "#FFFFFF",
-    secondaryColor: "#00F0FF", // Cyan
-    outlineColor: "#000000",
-    outlineWidth: 5.5,
-    positionX: 0.50,
-    positionY: 0.80,
-    alignment: 2,
-    uppercase: true,
-    highlightActive: true,
-    highlightMode: "text_color",
-    animation: "bounce"
-  },
-  purple_badge: {
-    preset: "purple_badge",
-    fontFamily: "Montserrat",
-    fontSize: 60,
-    primaryColor: "#FFFFFF",
-    secondaryColor: "#8B5CF6", // Neon Purple
-    outlineColor: "#000000",
-    outlineWidth: 4.5,
-    positionX: 0.50,
-    positionY: 0.82,
-    alignment: 2,
-    uppercase: false,
-    highlightActive: true,
-    highlightMode: "box",
-    animation: "pop_in"
-  },
-  kick: {
-    preset: "kick",
-    fontFamily: "Impact",
-    fontSize: 68,
-    primaryColor: "#FFFFFF",
-    secondaryColor: "#53FC18", // Kick green
-    outlineColor: "#000000",
-    outlineWidth: 5.0,
-    positionX: 0.50,
-    positionY: 0.80,
-    alignment: 2,
-    uppercase: true,
-    highlightActive: true,
-    highlightMode: "text_color",
-    animation: "pop_in"
-  },
-  twitch: {
-    preset: "twitch",
-    fontFamily: "Montserrat",
-    fontSize: 64,
-    primaryColor: "#FFFFFF",
-    secondaryColor: "#9146FF", // Twitch purple
-    outlineColor: "#000000",
-    outlineWidth: 4.5,
-    positionX: 0.50,
-    positionY: 0.80,
-    alignment: 2,
-    uppercase: true,
-    highlightActive: true,
-    highlightMode: "text_color",
-    animation: "pop_in"
-  },
-  classic: {
-    preset: "classic",
-    fontFamily: "Plus Jakarta Sans",
-    fontSize: 58,
-    primaryColor: "#FFFFFF",
-    secondaryColor: "#FFFFFF",
-    outlineColor: "#000000",
-    outlineWidth: 4.0,
-    positionX: 0.50,
-    positionY: 0.80,
-    alignment: 2,
-    uppercase: false,
-    highlightActive: false,
-    highlightMode: "text_color",
-    animation: "none"
-  }
-};
 
 type SubtitleAspectRatio = "9:16" | "16:9" | "4:5" | "1:1";
 
@@ -184,6 +68,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
   initialConfig,
   initialPhrases,
   standalone = false,
+  onAlphaExportStateChange,
 }) => {
   const [activeTab, setActiveTab] = useState<"transcript" | "style">("transcript");
   const [hardwareInfo, setHardwareInfo] = useState<string>("CPU (Aceleración INT8 Multi-núcleo)");
@@ -303,6 +188,10 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
 
   // Alpha export states & progress
   const [isExportingAlpha, setIsExportingAlpha] = useState<boolean>(false);
+
+  useEffect(() => {
+    onAlphaExportStateChange?.(isExportingAlpha);
+  }, [isExportingAlpha, onAlphaExportStateChange]);
   const [exportingAspect, setExportingAspect] = useState<string | null>(null);
   const [alphaProgress, setAlphaProgress] = useState<{
     percent: number;
@@ -1275,7 +1164,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                             }
                           }}
                           style={{
-                            borderColor: wordsPerPhrase === 1 && importSplitWords ? "#38bdf8" : "#334155",
+                            borderColor: wordsPerPhrase === 1 && importSplitWords ? "var(--accent-theme)" : "#334155",
                             background: wordsPerPhrase === 1 && importSplitWords ? "rgba(56, 189, 248, 0.22)" : undefined,
                             color: wordsPerPhrase === 1 && importSplitWords ? "#7dd3fc" : undefined,
                           }}
@@ -1369,14 +1258,14 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                               style={{
                                 flex: "1 1 45%",
                                 padding: "6px 8px",
-                                fontSize: "11px",
+                                fontSize: "12px",
                                 fontWeight: 600,
                                 borderRadius: "6px",
                                 border: "1px solid",
                                 cursor: "pointer",
-                                borderColor: aspectRatio === opt.value ? "#38bdf8" : "#334155",
+                                borderColor: aspectRatio === opt.value ? "var(--accent-theme)" : "#334155",
                                 background: aspectRatio === opt.value ? "rgba(56, 189, 248, 0.25)" : "transparent",
-                                color: aspectRatio === opt.value ? "#38bdf8" : "#94a3b8",
+                                color: aspectRatio === opt.value ? "var(--accent-theme)" : "#94a3b8",
                               }}
                               onClick={() => handleToggleAspectRatio(opt.value)}
                             >
@@ -1540,14 +1429,14 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           style={{
                             flex: 1,
                             padding: "6px 8px",
-                            fontSize: "11px",
+                            fontSize: "12px",
                             fontWeight: 600,
                             borderRadius: "6px",
                             border: "1px solid",
                             cursor: "pointer",
-                            borderColor: aspectRatio === "9:16" ? "#38bdf8" : "#334155",
+                            borderColor: aspectRatio === "9:16" ? "var(--accent-theme)" : "#334155",
                             background: aspectRatio === "9:16" ? "rgba(56, 189, 248, 0.25)" : "transparent",
-                            color: aspectRatio === "9:16" ? "#38bdf8" : "#94a3b8"
+                            color: aspectRatio === "9:16" ? "var(--accent-theme)" : "#94a3b8"
                           }}
                           onClick={() => handleToggleAspectRatio("9:16")}
                         >
@@ -1559,14 +1448,14 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           style={{
                             flex: 1,
                             padding: "6px 8px",
-                            fontSize: "11px",
+                            fontSize: "12px",
                             fontWeight: 600,
                             borderRadius: "6px",
                             border: "1px solid",
                             cursor: "pointer",
-                            borderColor: aspectRatio === "16:9" ? "#38bdf8" : "#334155",
+                            borderColor: aspectRatio === "16:9" ? "var(--accent-theme)" : "#334155",
                             background: aspectRatio === "16:9" ? "rgba(56, 189, 248, 0.25)" : "transparent",
-                            color: aspectRatio === "16:9" ? "#38bdf8" : "#94a3b8"
+                            color: aspectRatio === "16:9" ? "var(--accent-theme)" : "#94a3b8"
                           }}
                           onClick={() => handleToggleAspectRatio("16:9")}
                         >
@@ -1618,7 +1507,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           href="https://console.groq.com/keys"
                           target="_blank"
                           rel="noreferrer"
-                          style={{ fontSize: "11px", color: "#fb923c", textDecoration: "underline", cursor: "pointer" }}
+                          style={{ fontSize: "12px", color: "#fb923c", textDecoration: "underline", cursor: "pointer" }}
                           onClick={(e) => {
                             e.preventDefault();
                             invoke("open_in_browser", { url: "https://console.groq.com/keys" });
@@ -1646,7 +1535,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           {showGroqApiKey ? "🙈" : "👁️"}
                         </button>
                       </div>
-                      <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+                      <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
                         ⚡ 0% de uso de CPU/GPU. Transcribe 8 minutos de audio en solo 2 segundos en chips LPU de Groq con Whisper Large v3.
                       </div>
                     </div>
@@ -1661,14 +1550,14 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       border: "1px solid rgba(56, 189, 248, 0.25)"
                     }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                        <label className="ai-label" style={{ margin: 0, color: "#38bdf8", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
+                        <label className="ai-label" style={{ margin: 0, color: "var(--accent-theme)", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
                           <span>🔑 Gemini API Key (100% Gratis):</span>
                         </label>
                         <a
                           href="https://aistudio.google.com/app/apikey"
                           target="_blank"
                           rel="noreferrer"
-                          style={{ fontSize: "11px", color: "#60a5fa", textDecoration: "underline", cursor: "pointer" }}
+                          style={{ fontSize: "12px", color: "#60a5fa", textDecoration: "underline", cursor: "pointer" }}
                           onClick={(e) => {
                             e.preventDefault();
                             invoke("open_in_browser", { url: "https://aistudio.google.com/app/apikey" });
@@ -1696,7 +1585,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           {showApiKey ? "🙈" : "👁️"}
                         </button>
                       </div>
-                      <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+                      <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
                         ⚡ 0% de uso de CPU/GPU en tu equipo. Transcripción ultrarrápida en la nube de Google.
                       </div>
                     </div>
@@ -1733,10 +1622,10 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                         background: "rgba(56, 189, 248, 0.08)",
                         border: "1px solid rgba(56, 189, 248, 0.28)",
                         borderRadius: "8px",
-                        fontSize: "11.5px",
+                        fontSize: "12px",
                       }}
                     >
-                      <span style={{ fontWeight: 700, color: "#38bdf8" }} title={importedFileName}>
+                      <span style={{ fontWeight: 700, color: "var(--accent-theme)" }} title={importedFileName}>
                         📂 {importedFileName}
                       </span>
 
@@ -1746,7 +1635,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           type="number"
                           step="0.5"
                           className="ai-input"
-                          style={{ width: "74px", padding: "3px 6px", fontSize: "11.5px" }}
+                          style={{ width: "74px", padding: "3px 6px", fontSize: "12px" }}
                           value={importOffsetSec}
                           onChange={(e) => {
                             const nextOff = parseFloat(e.target.value) || 0;
@@ -1777,7 +1666,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                         <button
                           type="button"
                           className="ai-btn-secondary"
-                          style={{ padding: "2px 7px", fontSize: "10.5px" }}
+                          style={{ padding: "2px 7px", fontSize: "12px" }}
                           onClick={() => {
                             setImportOffsetSec(0);
                             applyImportedCues(rawImportedCues, 0, importSplitWords, importClipToRange, wordsPerPhrase, importedFileName, true);
@@ -1789,7 +1678,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                         <button
                           type="button"
                           className="ai-btn-secondary"
-                          style={{ padding: "2px 7px", fontSize: "10.5px" }}
+                          style={{ padding: "2px 7px", fontSize: "12px" }}
                           onClick={() => {
                             setImportOffsetSec(-3600);
                             applyImportedCues(rawImportedCues, -3600, importSplitWords, importClipToRange, wordsPerPhrase, importedFileName, true);
@@ -1802,7 +1691,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           <button
                             type="button"
                             className="ai-btn-secondary"
-                            style={{ padding: "2px 7px", fontSize: "10.5px" }}
+                            style={{ padding: "2px 7px", fontSize: "12px" }}
                             onClick={() => {
                               const nextOff = Number((-startSeconds).toFixed(2));
                               setImportOffsetSec(nextOff);
@@ -1846,7 +1735,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       <button
                         type="button"
                         className="ai-btn-secondary"
-                        style={{ marginLeft: "auto", padding: "2px 7px", fontSize: "10.5px" }}
+                        style={{ marginLeft: "auto", padding: "2px 7px", fontSize: "12px" }}
                         onClick={() => {
                           setRawImportedCues([]);
                           setImportedFileName(null);
@@ -1886,7 +1775,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       <button
                         type="button"
                         className="ai-btn-secondary"
-                        style={{ padding: "5px 10px", fontSize: "11px" }}
+                        style={{ padding: "5px 10px", fontSize: "12px" }}
                         onClick={handleFindReplaceAll}
                         disabled={!findQuery.trim()}
                       >
@@ -1927,7 +1816,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                                     step={0.05}
                                     min={0}
                                     className="ai-table-edit-input"
-                                    style={{ width: "54px", padding: "2px 4px", fontSize: "11px", textAlign: "right" }}
+                                    style={{ width: "54px", padding: "2px 4px", fontSize: "12px", textAlign: "right" }}
                                     value={p.start}
                                     onChange={(e) => handlePhraseTimeChange(idx, "start", parseFloat(e.target.value))}
                                     title="Inicio (segundos)"
@@ -1938,7 +1827,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                                     step={0.05}
                                     min={0.1}
                                     className="ai-table-edit-input"
-                                    style={{ width: "54px", padding: "2px 4px", fontSize: "11px", textAlign: "right" }}
+                                    style={{ width: "54px", padding: "2px 4px", fontSize: "12px", textAlign: "right" }}
                                     value={p.end}
                                     onChange={(e) => handlePhraseTimeChange(idx, "end", parseFloat(e.target.value))}
                                     title="Fin (segundos)"
@@ -1960,7 +1849,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                                   <button
                                     type="button"
                                     className="ai-btn-secondary"
-                                    style={{ padding: "2px 6px", fontSize: "11px" }}
+                                    style={{ padding: "2px 6px", fontSize: "12px" }}
                                     title="Dividir frase en dos"
                                     onClick={() => handleSplitPhrase(idx)}
                                   >
@@ -1969,7 +1858,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                                   <button
                                     type="button"
                                     className="ai-btn-secondary"
-                                    style={{ padding: "2px 6px", fontSize: "11px" }}
+                                    style={{ padding: "2px 6px", fontSize: "12px" }}
                                     title="Unir con la siguiente frase"
                                     disabled={idx >= phrases.length - 1}
                                     onClick={() => handleMergePhraseWithNext(idx)}
@@ -1979,7 +1868,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                                   <button
                                     type="button"
                                     className="ai-btn-secondary"
-                                    style={{ padding: "2px 6px", fontSize: "11px", color: "#f87171" }}
+                                    style={{ padding: "2px 6px", fontSize: "12px", color: "#f87171" }}
                                     title="Eliminar frase"
                                     onClick={() => handleDeletePhrase(idx)}
                                   >
@@ -2291,14 +2180,14 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                     type="button"
                     style={{
                       padding: "2px 8px",
-                      fontSize: "11px",
+                      fontSize: "12px",
                       fontWeight: 600,
                       borderRadius: "4px",
                       border: "1px solid",
                       cursor: "pointer",
-                      borderColor: aspectRatio === opt.value ? "#38bdf8" : "#334155",
+                      borderColor: aspectRatio === opt.value ? "var(--accent-theme)" : "#334155",
                       background: aspectRatio === opt.value ? "rgba(56, 189, 248, 0.25)" : "transparent",
-                      color: aspectRatio === opt.value ? "#38bdf8" : "#94a3b8",
+                      color: aspectRatio === opt.value ? "var(--accent-theme)" : "#94a3b8",
                     }}
                     onClick={() => handleToggleAspectRatio(opt.value)}
                   >
@@ -2455,9 +2344,9 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                     position: "absolute",
                     top: "6px",
                     left: "6px",
-                    fontSize: "9px",
+                    fontSize: "12px",
                     fontWeight: 700,
-                    color: "#38bdf8",
+                    color: "var(--accent-theme)",
                     background: "rgba(15, 23, 42, 0.85)",
                     border: "1px solid rgba(56, 189, 248, 0.4)",
                     padding: "2px 6px",
@@ -2490,10 +2379,10 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                   style={{
                     flex: 1,
                     padding: "6px 10px",
-                    fontSize: "11.5px",
+                    fontSize: "12px",
                     fontWeight: 700,
                     background: "rgba(56, 189, 248, 0.14)",
-                    borderColor: "#38bdf8",
+                    borderColor: "var(--accent-theme)",
                     color: "#e0f2fe",
                     cursor: phrases.length === 0 ? "not-allowed" : "pointer",
                   }}
@@ -2528,11 +2417,11 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
               </label>
 
               <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "6px" }}>
-                <span style={{ fontSize: "11px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>Texto prueba:</span>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>Texto prueba:</span>
                 <input
                   type="text"
                   className="ai-input"
-                  style={{ flex: 1, padding: "4px 8px", fontSize: "11px" }}
+                  style={{ flex: 1, padding: "4px 8px", fontSize: "12px" }}
                   value={sampleText}
                   onChange={(e) => setSampleText(e.target.value)}
                 />
@@ -2549,7 +2438,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
         {isExportingAlpha && (
           <div style={{
             background: "rgba(168, 85, 247, 0.15)",
-            borderTop: "1px solid #a855f7",
+            borderTop: "1px solid var(--accent-theme)",
             padding: "8px 20px",
             display: "flex",
             flexDirection: "column",
@@ -2565,7 +2454,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                     background: "rgba(239, 68, 68, 0.2)",
                     border: "1px solid #ef4444",
                     color: "#fca5a5",
-                    fontSize: "11px",
+                    fontSize: "12px",
                     fontWeight: 700,
                     padding: "2px 10px",
                     borderRadius: "4px",
@@ -2577,19 +2466,19 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                   🛑 Cancelar Exportación
                 </button>
               </div>
-              <span style={{ fontFamily: "monospace", fontSize: "13px", color: "#38bdf8", fontWeight: 800 }}>
+              <span style={{ fontFamily: "monospace", fontSize: "13px", color: "var(--accent-theme)", fontWeight: 800 }}>
                 {alphaProgress ? `${alphaProgress.percent.toFixed(1)}%` : "0%"}
               </span>
             </div>
             <div style={{ height: "6px", background: "rgba(255, 255, 255, 0.1)", borderRadius: "3px", overflow: "hidden" }}>
               <div style={{
                 height: "100%",
-                background: "linear-gradient(90deg, #a855f7, #38bdf8)",
+                background: "var(--accent-theme)",
                 width: `${alphaProgress ? Math.max(2, alphaProgress.percent) : 2}%`,
                 transition: "width 0.25s ease"
               }} />
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", color: "var(--text-muted)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "var(--text-muted)" }}>
               <span>{alphaProgress ? `Tiempo procesado: ${Math.floor(alphaProgress.current_seconds / 60)}:${Math.floor(alphaProgress.current_seconds % 60).toString().padStart(2, "0")} / ${Math.floor(alphaProgress.total_seconds / 60)}:${Math.floor(alphaProgress.total_seconds % 60).toString().padStart(2, "0")}` : "Iniciando FFmpeg..."}</span>
               <span>{alphaProgress && alphaProgress.fps > 0 ? `⚡ Velocidad: ${alphaProgress.fps.toFixed(1)} fps` : "Códec: Apple ProRes 4444 (Alfa Transparente)"}</span>
             </div>
@@ -2735,7 +2624,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                   <div style={{ fontWeight: 700, fontSize: "14px", color: "#f8fafc" }}>
                     🎬 Vista Previa Real — Render Exacto ({getSubtitleCanvasDims(aspectRatio).width}×{getSubtitleCanvasDims(aspectRatio).height})
                   </div>
-                  <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+                  <div style={{ fontSize: "12px", color: "#94a3b8" }}>
                     Renderizado con el mismo motor FFmpeg + libass que genera el ProRes 4444 transparente
                   </div>
                 </div>
@@ -2758,7 +2647,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                   width: aspectRatio === "16:9" ? "min(78vw, 960px)" : "auto",
                   background: "#000000",
                   borderRadius: "10px",
-                  border: "2px solid #38bdf8",
+                  border: "2px solid var(--accent-theme)",
                   overflow: "hidden",
                 }}
               >
@@ -2814,9 +2703,9 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       left: "12px",
                       fontSize: "12px",
                       fontWeight: 700,
-                      color: "#38bdf8",
+                      color: "var(--accent-theme)",
                       background: "rgba(15, 23, 42, 0.9)",
-                      border: "1px solid #38bdf8",
+                      border: "1px solid var(--accent-theme)",
                       padding: "4px 10px",
                       borderRadius: "6px",
                       zIndex: 5,
@@ -2837,11 +2726,11 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       const nextIdx = Math.max(0, (selectedPhraseIdx ?? 0) - 1);
                       handleSelectPhrase(phrases[nextIdx], nextIdx);
                     }}
-                    style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                    style={{ padding: "5px 10px", fontSize: "12px" }}
                   >
                     ◀ Frase anterior
                   </button>
-                  <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Frase {(selectedPhraseIdx ?? 0) + 1} / {Math.max(1, phrases.length)}
                   </span>
                   <button
@@ -2852,7 +2741,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       const nextIdx = Math.min(phrases.length - 1, (selectedPhraseIdx ?? 0) + 1);
                       handleSelectPhrase(phrases[nextIdx], nextIdx);
                     }}
-                    style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                    style={{ padding: "5px 10px", fontSize: "12px" }}
                   >
                     Frase siguiente ▶
                   </button>
@@ -2872,7 +2761,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                     className="ai-btn-secondary"
                     disabled={isRenderingPreview || phrases.length === 0}
                     onClick={() => refreshRealPreview(assPath, aspectRatio, selectedPhraseIdx ?? 0)}
-                    style={{ padding: "5px 12px", fontSize: "11.5px" }}
+                    style={{ padding: "5px 12px", fontSize: "12px" }}
                   >
                     🔄 Actualizar Frame
                   </button>

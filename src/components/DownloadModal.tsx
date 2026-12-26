@@ -152,7 +152,7 @@ export function DownloadModal({
             </div>
 
             <div className="filename-tags-row">
-              <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Añadir rápido:</span>
+              <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Añadir rápido:</span>
               <button
                 type="button"
                 className="filename-chip-btn"
@@ -419,7 +419,7 @@ export function DownloadModal({
                   onChange={(e) => setDownloadModal((prev) => ({ ...prev, speedLimitMbS: Math.max(0, parseFloat(e.target.value) || 0) }))}
                 />
                 <span style={{ fontSize: "12.5px", fontWeight: 700 }}>MB/s</span>
-                <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                   {downloadModal.speedLimitMbS > 0
                     ? `(~${(downloadModal.speedLimitMbS * 8).toFixed(1)} Mbps)`
                     : "(0 = sin límite)"}

@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  Clock,
+  FolderOpen,
+  FolderPlus,
+  Pause,
+  Play,
+  Plus,
+  Sliders,
+  Square,
+  Trash2,
+} from "lucide-react";
 import { CustomCompressRequest } from "./CompressModal";
 import { formatBytes, formatSeconds } from "../utils/formatters";
 
@@ -192,38 +203,45 @@ export function CompressorTab({
         }}
       >
         <div>
-          <h2 style={{ fontSize: "17px", margin: 0 }}>🎛️ TwikHub Studio Compressor (Cola Pro)</h2>
+          <h2 style={{ fontSize: "17px", margin: 0, display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <Sliders size={18} />
+            <span>TwikHub Studio Compressor (Cola Pro)</span>
+          </h2>
           <p style={{ margin: "3px 0 0", fontSize: "12px", color: "var(--text-muted)" }}>
             Motor 10-bit HEVC/AV1/H.264, Peak FPS, Crop, Nitidez CAS, Subtítulos y Comparador A/B.
           </p>
         </div>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button type="button" className="btn-thumb-save" style={{ padding: "7px 12px", fontSize: "12.5px" }} onClick={onAddFiles}>
-            ➕ Agregar Vídeos...
+          <button type="button" className="btn-thumb-save" style={{ padding: "7px 12px", fontSize: "12.5px", display: "inline-flex", alignItems: "center", gap: "6px" }} onClick={onAddFiles}>
+            <Plus size={14} />
+            <span>Agregar Vídeos...</span>
           </button>
 
           <button
             type="button"
             className="btn-thumb-save"
-            style={{ padding: "7px 12px", fontSize: "12.5px" }}
+            style={{ padding: "7px 12px", fontSize: "12.5px", display: "inline-flex", alignItems: "center", gap: "6px" }}
             onClick={async () => {
               const dir = await invoke<string | null>("open_folder_dialog");
               if (dir) onAddPaths([dir]);
             }}
             title="Escanear una carpeta y agregar todos sus vídeos a la cola"
           >
-            📁 Agregar Carpeta...
+            <FolderPlus size={14} />
+            <span>Agregar Carpeta...</span>
           </button>
 
           {finishedCount > 0 && (
             <button
               type="button"
               className="dl-action-btn"
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
               onClick={onClearFinished}
               title="Quitar completados, cancelados o con error de la lista"
             >
-              🧹 Limpiar ({finishedCount})
+              <Trash2 size={14} />
+              <span>Limpiar ({finishedCount})</span>
             </button>
           )}
 
@@ -233,51 +251,56 @@ export function CompressorTab({
                 <button
                   type="button"
                   className="download-action-btn"
-                  style={{ padding: "7px 14px", fontSize: "12.5px" }}
+                  style={{ padding: "7px 14px", fontSize: "12.5px", display: "inline-flex", alignItems: "center", gap: "6px" }}
                   onClick={onResumeQueue}
                 >
-                  ▶ Reanudar Cola
+                  <Play size={14} />
+                  <span>Reanudar Cola</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   className="btn-thumb-save"
-                  style={{ padding: "7px 12px", fontSize: "12.5px", borderColor: "#f59e0b", color: "#fbbf24" }}
+                  style={{ padding: "7px 12px", fontSize: "12.5px", borderColor: "#f59e0b", color: "#fbbf24", display: "inline-flex", alignItems: "center", gap: "6px" }}
                   onClick={onPauseNow}
                   title="Suspender inmediatamente el proceso FFmpeg actual (NtSuspendProcess)"
                 >
-                  ⏸️ Pausar Ahora
+                  <Pause size={14} />
+                  <span>Pausar Ahora</span>
                 </button>
               )}
 
               <button
                 type="button"
                 className={`tool-action-btn ${pauseAfterCurrent ? "active" : ""}`}
-                style={{ padding: "7px 11px", fontSize: "12px" }}
+                style={{ padding: "7px 11px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
                 onClick={onTogglePauseAfterCurrent}
                 title="Dejar terminar el vídeo actual y pausar antes del siguiente"
               >
-                {pauseAfterCurrent ? "⏳ Pausará al terminar este" : "⏳ Pausar tras actual"}
+                <Clock size={14} />
+                <span>{pauseAfterCurrent ? "Pausará al terminar este" : "Pausar tras actual"}</span>
               </button>
 
               <button
                 type="button"
                 className="download-action-btn danger"
-                style={{ padding: "7px 14px", fontSize: "12.5px" }}
+                style={{ padding: "7px 14px", fontSize: "12.5px", display: "inline-flex", alignItems: "center", gap: "6px" }}
                 onClick={onStopQueue}
               >
-                ⏹ Detener
+                <Square size={14} />
+                <span>Detener</span>
               </button>
             </>
           ) : (
             <button
               type="button"
               className="download-action-btn"
-              style={{ padding: "7px 16px", fontSize: "12.5px" }}
+              style={{ padding: "7px 16px", fontSize: "12.5px", display: "inline-flex", alignItems: "center", gap: "6px" }}
               disabled={pendingCount === 0 && pausedCount === 0}
               onClick={pausedCount > 0 ? onResumeQueue : onStartQueue}
             >
-              {pausedCount > 0 ? `▶ Reanudar Cola (${pendingCount + pausedCount})` : `▶ Iniciar Cola (${pendingCount})`}
+              <Play size={14} />
+              <span>{pausedCount > 0 ? `Reanudar Cola (${pendingCount + pausedCount})` : `Iniciar Cola (${pendingCount})`}</span>
             </button>
           )}
         </div>
@@ -286,8 +309,9 @@ export function CompressorTab({
       {/* Queue Settings & Studio Presets Card */}
       <div className="batch-filter-card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-            📁 Carpeta destino:
+          <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <FolderOpen size={14} />
+            <span>Carpeta destino:</span>
           </span>
           <input
             type="text"
@@ -359,13 +383,13 @@ export function CompressorTab({
         {/* Built-in HandBrake-Pro Presets Bar */}
         {pendingCount > 0 && (
           <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", paddingTop: "6px", borderTop: "1px solid var(--border-color)" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>⚡ Aplicar a pendientes ({pendingCount}):</span>
+            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>⚡ Aplicar a pendientes ({pendingCount}):</span>
             {BUILTIN_PRESETS.map((bp) => (
               <button
                 key={bp.id}
                 type="button"
                 className="tool-action-btn"
-                style={{ padding: "3px 8px", fontSize: "11px" }}
+                style={{ padding: "3px 8px", fontSize: "12px" }}
                 title={bp.title}
                 onClick={() => onApplyBuiltInPresetToAll(bp.id)}
               >
@@ -378,13 +402,13 @@ export function CompressorTab({
         {/* Saved Custom Presets */}
         {customPresets.length > 0 && (
           <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", paddingTop: "4px", borderTop: "1px solid var(--border-color)" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>⭐ Presets guardados:</span>
+            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>⭐ Presets guardados:</span>
             {customPresets.map((pr) => (
               <div key={pr.id} style={{ display: "inline-flex", alignItems: "center", gap: "2px" }}>
                 <button
                   type="button"
                   className="tool-action-btn"
-                  style={{ padding: "3px 8px", fontSize: "11px" }}
+                  style={{ padding: "3px 8px", fontSize: "12px" }}
                   onClick={() => onApplyCustomPresetToAll(pr)}
                   title={`Aplicar "${pr.name}" a todos los vídeos pendientes`}
                 >
@@ -393,7 +417,7 @@ export function CompressorTab({
                 <button
                   type="button"
                   className="dl-action-btn"
-                  style={{ padding: "3px 6px", fontSize: "10px", color: "#f87171" }}
+                  style={{ padding: "3px 6px", fontSize: "12px", color: "#f87171" }}
                   onClick={() => onDeleteCustomPreset(pr.id)}
                   title="Eliminar preset guardado"
                 >
@@ -481,7 +505,7 @@ export function CompressorTab({
                         </strong>
                         <span
                           style={{
-                            fontSize: "10.5px",
+                            fontSize: "12px",
                             padding: "2px 7px",
                             borderRadius: "999px",
                             background: job.configured ? "rgba(34, 197, 94, 0.14)" : "rgba(148, 163, 184, 0.14)",
@@ -492,10 +516,10 @@ export function CompressorTab({
                           {job.request.label}
                         </span>
                         {job.resolution && (
-                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{job.resolution}</span>
+                          <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>{job.resolution}</span>
                         )}
                         {job.originalBytes && (
-                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                          <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                             {formatBytes(job.originalBytes)}
                           </span>
                         )}
@@ -503,7 +527,7 @@ export function CompressorTab({
 
                       <div
                         style={{
-                          fontSize: "11.5px",
+                          fontSize: "12px",
                           color:
                             job.status === "error"
                               ? "#f87171"
@@ -528,7 +552,7 @@ export function CompressorTab({
                       </div>
 
                       {isDone && job.outputPath && (
-                        <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={job.outputPath}>
+                        <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={job.outputPath}>
                           📄 {job.outputPath}
                         </div>
                       )}
@@ -540,7 +564,7 @@ export function CompressorTab({
                         <>
                           <select
                             className="platform-select"
-                            style={{ padding: "4px 6px", fontSize: "11px" }}
+                            style={{ padding: "4px 6px", fontSize: "12px" }}
                             value=""
                             onChange={(e) => {
                               const val = e.target.value as QuickPresetId | "";
@@ -556,7 +580,7 @@ export function CompressorTab({
                           <button
                             type="button"
                             className="btn-thumb-save"
-                            style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                            style={{ padding: "5px 10px", fontSize: "12px" }}
                             onClick={() => onConfigureJob(job)}
                             title="Abrir Studio Compressor (4 pestañas, filtros, subtítulos y comparador A/B)"
                           >
@@ -566,7 +590,7 @@ export function CompressorTab({
                             <button
                               type="button"
                               className="dl-action-btn"
-                              style={{ padding: "4px 7px", fontSize: "11px" }}
+                              style={{ padding: "4px 7px", fontSize: "12px" }}
                               onClick={() => onApplyConfigToAll(job)}
                               title="Copiar esta configuración a todos los vídeos pendientes en cola"
                             >
@@ -577,7 +601,7 @@ export function CompressorTab({
                             <button
                               type="button"
                               className="dl-action-btn"
-                              style={{ padding: "4px 7px", fontSize: "11px" }}
+                              style={{ padding: "4px 7px", fontSize: "12px" }}
                               onClick={() => {
                                 const name = window.prompt("Nombre para guardar este preset:", job.request.label);
                                 if (name && name.trim()) onSavePresetFromJob(job, name.trim());
@@ -590,7 +614,7 @@ export function CompressorTab({
                           <button
                             type="button"
                             className="dl-action-btn"
-                            style={{ padding: "4px 7px", fontSize: "11px" }}
+                            style={{ padding: "4px 7px", fontSize: "12px" }}
                             disabled={idx === 0}
                             onClick={() => onMoveJob(job.id, -1)}
                             title="Subir en la cola"
@@ -600,7 +624,7 @@ export function CompressorTab({
                           <button
                             type="button"
                             className="dl-action-btn"
-                            style={{ padding: "4px 7px", fontSize: "11px" }}
+                            style={{ padding: "4px 7px", fontSize: "12px" }}
                             disabled={idx === jobs.length - 1}
                             onClick={() => onMoveJob(job.id, 1)}
                             title="Bajar en la cola"
@@ -615,7 +639,7 @@ export function CompressorTab({
                           <button
                             type="button"
                             className="btn-thumb-save"
-                            style={{ padding: "5px 9px", fontSize: "11.5px" }}
+                            style={{ padding: "5px 9px", fontSize: "12px" }}
                             onClick={() => onOpenOutputFile(job.outputPath!)}
                           >
                             ▶ Reproducir
@@ -623,7 +647,7 @@ export function CompressorTab({
                           <button
                             type="button"
                             className="dl-action-btn"
-                            style={{ padding: "5px 9px", fontSize: "11.5px" }}
+                            style={{ padding: "5px 9px", fontSize: "12px" }}
                             onClick={() => onShowInFolder(job.outputPath!)}
                           >
                             📂 Carpeta
@@ -634,7 +658,7 @@ export function CompressorTab({
                       <button
                         type="button"
                         className="dl-action-btn"
-                        style={{ padding: "5px 8px", fontSize: "11.5px", color: "#f87171" }}
+                        style={{ padding: "5px 8px", fontSize: "12px", color: "#f87171" }}
                         onClick={() => onRemoveJob(job.id)}
                         title={isCompressing || isJobPaused ? "Cancelar compresión actual" : "Quitar de la cola"}
                       >

@@ -113,6 +113,12 @@ impl AccountManager {
     }
 }
 
+impl Default for AccountManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn scan_sqlite_bytes_for_cookie(bytes: &[u8], target_domain: &str, target_name: &str) -> Option<String> {
     let target_needle = target_name.as_bytes();
     let domain_needle = target_domain.trim_start_matches('.').as_bytes();

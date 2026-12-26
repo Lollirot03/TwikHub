@@ -296,7 +296,7 @@ impl KickClient {
         }
         let v1_url = format!("{}channels/{}", KICK_V1_BASE, clean_slug);
         let resp = match Self::fetch_json(&v1_url).await {
-            Ok(val) if val.get("user").map_or(false, |u| u.is_object()) || val.get("message").and_then(|m| m.as_str()) == Some("Not found") => val,
+            Ok(val) if val.get("user").is_some_and(|u| u.is_object()) || val.get("message").and_then(|m| m.as_str()) == Some("Not found") => val,
             _ => {
                 let v2_url = format!("{}channels/{}", KICK_V2_BASE, clean_slug);
                 Self::fetch_json(&v2_url).await?

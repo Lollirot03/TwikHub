@@ -217,6 +217,7 @@ pub async fn execute_post_download_script(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn start_download(
     id: String,
     m3u8_url: String,

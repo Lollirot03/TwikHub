@@ -173,7 +173,7 @@ export function StudioInspector({
             <button
               type="button"
               className={`tool-action-btn ${composition.normalize_audio_lufs ? "active" : ""}`}
-              style={{ padding: "3px 7px", fontSize: "10.5px", fontWeight: 700 }}
+              style={{ padding: "3px 7px", fontSize: "12px", fontWeight: 700 }}
               onClick={onToggleNormalizeAudio}
               title="Normalizar audio a -14 LUFS (estándar YouTube / TikTok / Reels)"
             >
@@ -185,7 +185,7 @@ export function StudioInspector({
               key={ar}
               type="button"
               className={`tool-action-btn ${composition.aspect_ratio === ar ? "active" : ""}`}
-              style={{ padding: "3px 7px", fontSize: "11px", fontWeight: 700 }}
+              style={{ padding: "3px 7px", fontSize: "12px", fontWeight: 700 }}
               onClick={() => onSetAspectRatio(ar)}
               title={`Lienzo ${ar}`}
             >
@@ -210,7 +210,7 @@ export function StudioInspector({
             key={t.id}
             type="button"
             className={`sidebar-tab-btn ${tab === t.id ? "active" : ""}`}
-            style={{ padding: "6px 4px", fontSize: "11px", textAlign: "center" }}
+            style={{ padding: "6px 4px", fontSize: "12px", textAlign: "center" }}
             onClick={() => setTab(t.id)}
           >
             {t.label}
@@ -238,7 +238,7 @@ export function StudioInspector({
               <button
                 type="button"
                 className="tool-action-btn purple"
-                style={{ flex: 1, fontSize: "11.5px", fontWeight: 700 }}
+                style={{ flex: 1, fontSize: "12px", fontWeight: 700 }}
                 onClick={onAddVideoLayer}
               >
                 + Cámara / Vídeo
@@ -246,7 +246,7 @@ export function StudioInspector({
               <button
                 type="button"
                 className="tool-action-btn"
-                style={{ flex: 1, fontSize: "11.5px" }}
+                style={{ flex: 1, fontSize: "12px" }}
                 onClick={onAddImageLayer}
               >
                 + Logo / PNG
@@ -254,7 +254,7 @@ export function StudioInspector({
               <button
                 type="button"
                 className="tool-action-btn"
-                style={{ flex: 1, fontSize: "11.5px" }}
+                style={{ flex: 1, fontSize: "12px" }}
                 onClick={onAddTextLayer}
               >
                 + Texto
@@ -262,7 +262,7 @@ export function StudioInspector({
             </div>
 
             {/* Video Layers Stack (rendered top-most first in UI like Photoshop/DaVinci) */}
-            <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "11px", marginTop: "2px" }}>
+            <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "12px", marginTop: "2px" }}>
               CAPAS DE VÍDEO / CÁMARAS ({composition.video_layers.length})
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
@@ -290,7 +290,7 @@ export function StudioInspector({
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ padding: "2px 5px", fontSize: "10px" }}
+                      style={{ padding: "2px 5px", fontSize: "12px" }}
                       title="Subir capa"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -302,7 +302,7 @@ export function StudioInspector({
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ padding: "2px 5px", fontSize: "10px" }}
+                      style={{ padding: "2px 5px", fontSize: "12px" }}
                       title="Bajar capa"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -314,7 +314,7 @@ export function StudioInspector({
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ padding: "2px 5px", fontSize: "11px", opacity: vl.visible ? 1 : 0.45 }}
+                      style={{ padding: "2px 5px", fontSize: "12px", opacity: vl.visible ? 1 : 0.45 }}
                       title={vl.visible ? "Ocultar" : "Mostrar"}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -326,7 +326,7 @@ export function StudioInspector({
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ padding: "2px 5px", fontSize: "11px" }}
+                      style={{ padding: "2px 5px", fontSize: "12px" }}
                       title={vl.locked ? "Desbloquear" : "Bloquear"}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -343,7 +343,7 @@ export function StudioInspector({
             {/* Image Overlay Layers */}
             {composition.image_layers.length > 0 && (
               <>
-                <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "11px", marginTop: "4px" }}>
+                <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
                   LOGOS / OVERLAYS PNG ({composition.image_layers.length})
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -371,7 +371,7 @@ export function StudioInspector({
                         <button
                           type="button"
                           className="tool-action-btn"
-                          style={{ padding: "2px 5px", fontSize: "11px", opacity: il.visible ? 1 : 0.45 }}
+                          style={{ padding: "2px 5px", fontSize: "12px", opacity: il.visible ? 1 : 0.45 }}
                           onClick={(e) => {
                             e.stopPropagation();
                             onUpdateImageLayer(il.id, { visible: !il.visible });
@@ -389,7 +389,7 @@ export function StudioInspector({
             {/* Text Layers */}
             {composition.text_layers.length > 0 && (
               <>
-                <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "11px", marginTop: "4px" }}>
+                <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
                   TEXTOS ({composition.text_layers.length})
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -417,7 +417,7 @@ export function StudioInspector({
                         <button
                           type="button"
                           className="tool-action-btn"
-                          style={{ padding: "2px 5px", fontSize: "11px", opacity: tl.visible ? 1 : 0.45 }}
+                          style={{ padding: "2px 5px", fontSize: "12px", opacity: tl.visible ? 1 : 0.45 }}
                           onClick={(e) => {
                             e.stopPropagation();
                             onUpdateTextLayer(tl.id, { visible: !tl.visible });
@@ -437,7 +437,7 @@ export function StudioInspector({
                 <button
                   type="button"
                   className="tool-action-btn"
-                  style={{ flex: 1, fontSize: "11px" }}
+                  style={{ flex: 1, fontSize: "12px" }}
                   onClick={onDuplicateTarget}
                 >
                   📋 Duplicar Seleccionada
@@ -445,7 +445,7 @@ export function StudioInspector({
                 <button
                   type="button"
                   className="btn-cancel"
-                  style={{ padding: "5px 10px", fontSize: "11px" }}
+                  style={{ padding: "5px 10px", fontSize: "12px" }}
                   onClick={onDeleteTarget}
                 >
                   🗑️ Eliminar
@@ -456,7 +456,7 @@ export function StudioInspector({
             {/* Background as an editable layer when Blur or Image is active */}
             {(composition.background.kind === "blur" || composition.background.kind === "image") && (
               <>
-                <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "11px", marginTop: "4px" }}>
+                <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
                   FONDO MOVIBLE DEL LIENZO
                 </div>
                 <div
@@ -485,7 +485,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "2px 6px", fontSize: "11px" }}
+                    style={{ padding: "2px 6px", fontSize: "12px" }}
                     title={composition.background.bg_locked ? "Desbloquear fondo" : "Bloquear fondo"}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -500,20 +500,20 @@ export function StudioInspector({
 
             {/* Quick 1-click layouts */}
             <div style={{ borderTop: "1px solid var(--border-color)", paddingTop: "8px", marginTop: "4px" }}>
-              <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, marginBottom: "6px" }}>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700, marginBottom: "6px" }}>
                 ⚡ LAYOUTS RÁPIDOS (editables después):
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "5px" }}>
-                <button type="button" className="tool-action-btn" style={{ fontSize: "11px" }} onClick={() => onApplyLayout("davinci_fit")}>
+                <button type="button" className="tool-action-btn" style={{ fontSize: "12px" }} onClick={() => onApplyLayout("davinci_fit")}>
                   🎬 DaVinci Fit 9:16
                 </button>
-                <button type="button" className="tool-action-btn" style={{ fontSize: "11px" }} onClick={() => onApplyLayout("split")}>
+                <button type="button" className="tool-action-btn" style={{ fontSize: "12px" }} onClick={() => onApplyLayout("split")}>
                   ◫ Split (Cam+Juego)
                 </button>
-                <button type="button" className="tool-action-btn" style={{ fontSize: "11px" }} onClick={() => onApplyLayout("pip")}>
+                <button type="button" className="tool-action-btn" style={{ fontSize: "12px" }} onClick={() => onApplyLayout("pip")}>
                   🟢 PiP Flotante
                 </button>
-                <button type="button" className="tool-action-btn" style={{ fontSize: "11px" }} onClick={() => onApplyLayout("blur")}>
+                <button type="button" className="tool-action-btn" style={{ fontSize: "12px" }} onClick={() => onApplyLayout("blur")}>
                   🌫️ Blur 9:16
                 </button>
               </div>
@@ -537,7 +537,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn purple"
-                    style={{ padding: "5px 8px", fontSize: "11px" }}
+                    style={{ padding: "5px 8px", fontSize: "12px" }}
                     onClick={() => onAutoDetectFace(selectedVideo.id)}
                     title="Enfocar recorte en la cámara/rostro"
                   >
@@ -568,16 +568,16 @@ export function StudioInspector({
 
                 {/* Fit / Cover / Center Buttons */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "4px" }}>
-                  <button type="button" className="tool-action-btn" style={{ fontSize: "10.5px", padding: "4px" }} onClick={() => fitSelectedVideo("contain")}>
+                  <button type="button" className="tool-action-btn" style={{ fontSize: "12px", padding: "4px" }} onClick={() => fitSelectedVideo("contain")}>
                     ⛶ Encajar
                   </button>
-                  <button type="button" className="tool-action-btn" style={{ fontSize: "10.5px", padding: "4px" }} onClick={() => fitSelectedVideo("cover")}>
+                  <button type="button" className="tool-action-btn" style={{ fontSize: "12px", padding: "4px" }} onClick={() => fitSelectedVideo("cover")}>
                     ⤢ Rellenar
                   </button>
-                  <button type="button" className="tool-action-btn" style={{ fontSize: "10.5px", padding: "4px" }} onClick={() => onUpdateVideoLayer(selectedVideo.id, { x: 0.5 })}>
+                  <button type="button" className="tool-action-btn" style={{ fontSize: "12px", padding: "4px" }} onClick={() => onUpdateVideoLayer(selectedVideo.id, { x: 0.5 })}>
                     ↔ Centrar X
                   </button>
-                  <button type="button" className="tool-action-btn" style={{ fontSize: "10.5px", padding: "4px" }} onClick={() => onUpdateVideoLayer(selectedVideo.id, { y: 0.5 })}>
+                  <button type="button" className="tool-action-btn" style={{ fontSize: "12px", padding: "4px" }} onClick={() => onUpdateVideoLayer(selectedVideo.id, { y: 0.5 })}>
                     ↕ Centrar Y
                   </button>
                 </div>
@@ -600,7 +600,7 @@ export function StudioInspector({
                 </label>
 
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Pos X ({Math.round(selectedVideo.x * 100)}%):
                     <input
                       type="range"
@@ -613,7 +613,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Pos Y ({Math.round(selectedVideo.y * 100)}%):
                     <input
                       type="range"
@@ -629,7 +629,7 @@ export function StudioInspector({
                 </div>
 
                 <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Rotación ({selectedVideo.rotation}°):
                     <input
                       type="range"
@@ -645,7 +645,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedVideo.flip_h ? "active" : ""}`}
-                    style={{ padding: "4px 8px", fontSize: "11px" }}
+                    style={{ padding: "4px 8px", fontSize: "12px" }}
                     onClick={() => onUpdateVideoLayer(selectedVideo.id, { flip_h: !selectedVideo.flip_h })}
                   >
                     ⇆ Espejo H
@@ -653,7 +653,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedVideo.flip_v ? "active" : ""}`}
-                    style={{ padding: "4px 8px", fontSize: "11px" }}
+                    style={{ padding: "4px 8px", fontSize: "12px" }}
                     onClick={() => onUpdateVideoLayer(selectedVideo.id, { flip_v: !selectedVideo.flip_v })}
                   >
                     ⇅ V
@@ -663,13 +663,13 @@ export function StudioInspector({
                 {/* DaVinci Source Crop Sliders */}
                 <div style={{ background: "rgba(255,255,255,0.03)", padding: "8px", borderRadius: "8px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                    <span style={{ fontWeight: 700, fontSize: "11px", color: "var(--accent-amber)" }}>
+                    <span style={{ fontWeight: 700, fontSize: "12px", color: "var(--accent-amber)" }}>
                       ✂️ Recorte DaVinci (Fuente sin estirar)
                     </span>
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ padding: "1px 6px", fontSize: "10px" }}
+                      style={{ padding: "1px 6px", fontSize: "12px" }}
                       onClick={() =>
                         onUpdateVideoLayer(selectedVideo.id, {
                           source_crop: { left: 0, right: 0, top: 0, bottom: 0 },
@@ -699,7 +699,7 @@ export function StudioInspector({
                           ? Math.round((0.9 - selectedVideo.source_crop.bottom) * 100)
                           : Math.round((0.9 - selectedVideo.source_crop.top) * 100);
                       return (
-                        <label key={side} style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                        <label key={side} style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                           {label} ({Math.round(val * 100)}%):
                           <input
                             type="range"
@@ -736,7 +736,7 @@ export function StudioInspector({
                   </label>
                   {selectedVideo.animate_enabled && (
                     <div style={{ marginTop: "6px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                      <label style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                      <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                         Escala Final ({Math.round(selectedVideo.end_width_pct * 100)}%):
                         <input
                           type="range"
@@ -752,7 +752,7 @@ export function StudioInspector({
                         />
                       </label>
                       <div style={{ display: "flex", gap: "8px" }}>
-                        <label style={{ flex: 1, fontSize: "10.5px", color: "var(--text-muted)" }}>
+                        <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                           Fin X ({Math.round(selectedVideo.end_x * 100)}%):
                           <input
                             type="range"
@@ -767,7 +767,7 @@ export function StudioInspector({
                             style={{ width: "100%" }}
                           />
                         </label>
-                        <label style={{ flex: 1, fontSize: "10.5px", color: "var(--text-muted)" }}>
+                        <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                           Fin Y ({Math.round(selectedVideo.end_y * 100)}%):
                           <input
                             type="range"
@@ -806,7 +806,7 @@ export function StudioInspector({
                   />
                 </label>
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Opacidad ({Math.round(selectedImage.opacity * 100)}%):
                     <input
                       type="range"
@@ -819,7 +819,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Rotación ({selectedImage.rotation}°):
                     <input
                       type="range"
@@ -834,14 +834,14 @@ export function StudioInspector({
                   </label>
                 </div>
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Aparece (s):
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       className="search-input"
-                      style={{ width: "100%", padding: "4px 6px", fontSize: "11px" }}
+                      style={{ width: "100%", padding: "4px 6px", fontSize: "12px" }}
                       placeholder="Inicio"
                       value={selectedImage.start_time ?? ""}
                       onChange={(e) =>
@@ -851,14 +851,14 @@ export function StudioInspector({
                       }
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Ocultar (s):
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       className="search-input"
-                      style={{ width: "100%", padding: "4px 6px", fontSize: "11px" }}
+                      style={{ width: "100%", padding: "4px 6px", fontSize: "12px" }}
                       placeholder="Fin"
                       value={selectedImage.end_time ?? ""}
                       onChange={(e) =>
@@ -879,7 +879,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "3px 8px", fontSize: "10.5px", borderColor: "var(--accent-amber)" }}
+                    style={{ padding: "3px 8px", fontSize: "12px", borderColor: "var(--accent-amber)" }}
                     onClick={() => setTab("text_ai")}
                   >
                     🎨 Estilos TikTok/CapCut →
@@ -896,7 +896,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ fontSize: "10.5px", padding: "4px" }}
+                    style={{ fontSize: "12px", padding: "4px" }}
                     onClick={() => onUpdateTextLayer(selectedText.id, { x: 0.5 })}
                   >
                     ↔ Centrar X
@@ -904,21 +904,21 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ fontSize: "10.5px", padding: "4px" }}
+                    style={{ fontSize: "12px", padding: "4px" }}
                     onClick={() => onUpdateTextLayer(selectedText.id, { y: 0.5 })}
                   >
                     ↕ Centrar Y
                   </button>
                 </div>
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <div style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)", minWidth: 0 }}>
+                  <div style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)", minWidth: 0 }}>
                     <div style={{ marginBottom: "2px" }}>Fuente:</div>
                     <FontPicker
                       value={selectedText.font_family}
                       onChange={(font) => onUpdateTextLayer(selectedText.id, { font_family: font })}
                     />
                   </div>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Tamaño ({selectedText.font_size}px):
                     <input
                       type="range"
@@ -932,7 +932,7 @@ export function StudioInspector({
                     />
                   </label>
                 </div>
-                <label style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                   Rotación ({selectedText.rotation}°):
                   <input
                     type="range"
@@ -963,7 +963,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className="tool-action-btn"
-                        style={{ padding: "3px 8px", fontSize: "11px" }}
+                        style={{ padding: "3px 8px", fontSize: "12px" }}
                         onClick={() => onUpdateBackground({ bg_locked: !bg.bg_locked })}
                       >
                         {bg.bg_locked ? "🔒 Bloqueado" : "🔓 Libre"}
@@ -996,7 +996,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className="tool-action-btn"
-                        style={{ fontSize: "10.5px", padding: "4px" }}
+                        style={{ fontSize: "12px", padding: "4px" }}
                         onClick={() =>
                           onUpdateBackground(
                             isBlur ? { bg_x: 0.5, bg_y: 0.5, blur_zoom: 1.0 } : { bg_x: 0.5, bg_y: 0.5, image_zoom: 1.0 }
@@ -1008,7 +1008,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className="tool-action-btn"
-                        style={{ fontSize: "10.5px", padding: "4px" }}
+                        style={{ fontSize: "12px", padding: "4px" }}
                         onClick={() => onUpdateBackground({ bg_x: 0.5 })}
                       >
                         ↔ Centrar X
@@ -1016,7 +1016,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className="tool-action-btn"
-                        style={{ fontSize: "10.5px", padding: "4px" }}
+                        style={{ fontSize: "12px", padding: "4px" }}
                         onClick={() => onUpdateBackground({ bg_y: 0.5 })}
                       >
                         ↕ Centrar Y
@@ -1024,7 +1024,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className="tool-action-btn"
-                        style={{ fontSize: "10.5px", padding: "4px" }}
+                        style={{ fontSize: "12px", padding: "4px" }}
                         onClick={() =>
                           onUpdateBackground(
                             isBlur
@@ -1038,7 +1038,7 @@ export function StudioInspector({
                     </div>
 
                     <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                      <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                      <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                         Rotación ({Math.round(bg.bg_rotation || 0)}°):
                         <input
                           type="range"
@@ -1054,7 +1054,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className={`tool-action-btn ${bg.bg_flip_h ? "active" : ""}`}
-                        style={{ padding: "4px 8px", fontSize: "11px" }}
+                        style={{ padding: "4px 8px", fontSize: "12px" }}
                         onClick={() => onUpdateBackground({ bg_flip_h: !bg.bg_flip_h })}
                         title="Invertir fondo horizontalmente"
                       >
@@ -1063,7 +1063,7 @@ export function StudioInspector({
                       <button
                         type="button"
                         className={`tool-action-btn ${bg.bg_flip_v ? "active" : ""}`}
-                        style={{ padding: "4px 8px", fontSize: "11px" }}
+                        style={{ padding: "4px 8px", fontSize: "12px" }}
                         onClick={() => onUpdateBackground({ bg_flip_v: !bg.bg_flip_v })}
                         title="Invertir fondo verticalmente"
                       >
@@ -1071,7 +1071,7 @@ export function StudioInspector({
                       </button>
                     </div>
 
-                    <label style={{ color: "var(--text-muted)", fontSize: "11px" }}>
+                    <label style={{ color: "var(--text-muted)", fontSize: "12px" }}>
                       Zoom Fondo ({zoomVal.toFixed(2)}x):
                       <input
                         type="range"
@@ -1087,7 +1087,7 @@ export function StudioInspector({
                     </label>
 
                     <div style={{ display: "flex", gap: "8px" }}>
-                      <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                      <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                         Pos X ({Math.round((bg.bg_x ?? 0.5) * 100)}%):
                         <input
                           type="range"
@@ -1100,7 +1100,7 @@ export function StudioInspector({
                           style={{ width: "100%" }}
                         />
                       </label>
-                      <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                      <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                         Pos Y ({Math.round((bg.bg_y ?? 0.5) * 100)}%):
                         <input
                           type="range"
@@ -1118,13 +1118,13 @@ export function StudioInspector({
                     {isBlur && (
                       <div style={{ background: "rgba(255,255,255,0.03)", padding: "8px", borderRadius: "8px" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                          <span style={{ fontWeight: 700, fontSize: "11px", color: "var(--accent-amber)" }}>
+                          <span style={{ fontWeight: 700, fontSize: "12px", color: "var(--accent-amber)" }}>
                             ✂️ Recorte Fuente del Fondo
                           </span>
                           <button
                             type="button"
                             className="tool-action-btn"
-                            style={{ padding: "1px 6px", fontSize: "10px" }}
+                            style={{ padding: "1px 6px", fontSize: "12px" }}
                             onClick={() =>
                               onUpdateBackground({
                                 source_crop: { left: 0, right: 0, top: 0, bottom: 0 },
@@ -1145,7 +1145,7 @@ export function StudioInspector({
                                 ? "Arriba"
                                 : "Abajo";
                             return (
-                              <label key={side} style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                              <label key={side} style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                                 {label}: {Math.round(srcCrop[side] * 100)}%
                                 <input
                                   type="range"
@@ -1183,7 +1183,7 @@ export function StudioInspector({
         {/* TAB 3: BACKGROUND & EFFECTS */}
         {tab === "bg_fx" && (
           <>
-            <div style={{ fontWeight: 700, color: "var(--accent-amber)", fontSize: "11.5px" }}>
+            <div style={{ fontWeight: 700, color: "var(--accent-amber)", fontSize: "12px" }}>
               🖼️ FONDO DEL LIENZO
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "4px" }}>
@@ -1200,7 +1200,7 @@ export function StudioInspector({
                   key={b.id}
                   type="button"
                   className={`tool-action-btn ${composition.background.kind === b.id ? "active" : ""}`}
-                  style={{ padding: "5px 2px", fontSize: "10.5px", fontWeight: 700 }}
+                  style={{ padding: "5px 2px", fontSize: "12px", fontWeight: 700 }}
                   onClick={() => onUpdateBackground({ kind: b.id })}
                 >
                   {b.label}
@@ -1242,7 +1242,7 @@ export function StudioInspector({
                     />
                   </label>
                 </div>
-                <label style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                   Ángulo ({composition.background.gradient_angle}°):
                   <input
                     type="range"
@@ -1267,7 +1267,7 @@ export function StudioInspector({
                     style={{
                       flex: 1,
                       padding: "6px",
-                      fontSize: "11px",
+                      fontSize: "12px",
                       fontWeight: 700,
                       borderColor: "var(--accent-amber)",
                     }}
@@ -1280,14 +1280,14 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedTarget?.kind === "background" ? "active" : ""}`}
-                    style={{ padding: "6px 8px", fontSize: "11px" }}
+                    style={{ padding: "6px 8px", fontSize: "12px" }}
                     onClick={() => onSelectTarget({ kind: "background", id: "canvas_bg" })}
                     title="Selecciona el fondo para moverlo y escalarlo con el ratón igual que las cámaras"
                   >
                     🎯 Mover en Lienzo
                   </button>
                 </div>
-                <label style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                   Desenfoque ({composition.background.blur_intensity}):
                   <input
                     type="range"
@@ -1301,7 +1301,7 @@ export function StudioInspector({
                   />
                 </label>
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Oscurecer ({composition.background.blur_dimming}%):
                     <input
                       type="range"
@@ -1314,7 +1314,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Zoom ({composition.background.blur_zoom.toFixed(2)}x):
                     <input
                       type="range"
@@ -1329,7 +1329,7 @@ export function StudioInspector({
                   </label>
                 </div>
                 <div style={{ display: "flex", gap: "8px", alignItems: "flex-end" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Pos X ({Math.round((composition.background.bg_x ?? 0.5) * 100)}%):
                     <input
                       type="range"
@@ -1342,7 +1342,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Pos Y ({Math.round((composition.background.bg_y ?? 0.5) * 100)}%):
                     <input
                       type="range"
@@ -1358,7 +1358,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "4px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "4px 6px", fontSize: "12px" }}
                     onClick={() =>
                       onUpdateBackground({
                         bg_x: 0.5,
@@ -1379,7 +1379,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "3px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "3px 6px", fontSize: "12px" }}
                     onClick={() => onUpdateBackground({ bg_x: 0.5, bg_y: 0.5, blur_zoom: 1.0 })}
                   >
                     ⤢ Llenar
@@ -1387,7 +1387,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${composition.background.bg_flip_h ? "active" : ""}`}
-                    style={{ padding: "3px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "3px 6px", fontSize: "12px" }}
                     onClick={() =>
                       onUpdateBackground({ bg_flip_h: !composition.background.bg_flip_h })
                     }
@@ -1398,7 +1398,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${composition.background.bg_flip_v ? "active" : ""}`}
-                    style={{ padding: "3px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "3px 6px", fontSize: "12px" }}
                     onClick={() =>
                       onUpdateBackground({ bg_flip_v: !composition.background.bg_flip_v })
                     }
@@ -1406,7 +1406,7 @@ export function StudioInspector({
                   >
                     ⇅ V
                   </button>
-                  <label style={{ flex: 1, fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Rot ({Math.round(composition.background.bg_rotation || 0)}°):
                     <input
                       type="range"
@@ -1431,7 +1431,7 @@ export function StudioInspector({
                   </button>
                   <select
                     className="platform-select"
-                    style={{ padding: "4px 6px", fontSize: "11px" }}
+                    style={{ padding: "4px 6px", fontSize: "12px" }}
                     value={composition.background.image_fit}
                     onChange={(e) => onUpdateBackground({ image_fit: e.target.value as "cover" | "contain" })}
                   >
@@ -1441,7 +1441,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedTarget?.kind === "background" ? "active" : ""}`}
-                    style={{ padding: "4px 7px", fontSize: "11px" }}
+                    style={{ padding: "4px 7px", fontSize: "12px" }}
                     onClick={() => onSelectTarget({ kind: "background", id: "canvas_bg" })}
                     title="Mover/escalar imagen de fondo en el lienzo"
                   >
@@ -1449,7 +1449,7 @@ export function StudioInspector({
                   </button>
                 </div>
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Blur ({composition.background.image_blur}):
                     <input
                       type="range"
@@ -1460,7 +1460,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Oscurecer ({composition.background.image_dimming}%):
                     <input
                       type="range"
@@ -1473,7 +1473,7 @@ export function StudioInspector({
                   </label>
                 </div>
                 <div style={{ display: "flex", gap: "8px", alignItems: "flex-end" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Zoom ({(composition.background.image_zoom ?? 1).toFixed(2)}x):
                     <input
                       type="range"
@@ -1486,7 +1486,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Pos X ({Math.round((composition.background.bg_x ?? 0.5) * 100)}%):
                     <input
                       type="range"
@@ -1497,7 +1497,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Pos Y ({Math.round((composition.background.bg_y ?? 0.5) * 100)}%):
                     <input
                       type="range"
@@ -1513,7 +1513,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "3px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "3px 6px", fontSize: "12px" }}
                     onClick={() => onUpdateBackground({ bg_x: 0.5, bg_y: 0.5, image_zoom: 1.0 })}
                   >
                     ⤢ Llenar
@@ -1521,7 +1521,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${composition.background.bg_flip_h ? "active" : ""}`}
-                    style={{ padding: "3px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "3px 6px", fontSize: "12px" }}
                     onClick={() =>
                       onUpdateBackground({ bg_flip_h: !composition.background.bg_flip_h })
                     }
@@ -1531,14 +1531,14 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${composition.background.bg_flip_v ? "active" : ""}`}
-                    style={{ padding: "3px 6px", fontSize: "10.5px" }}
+                    style={{ padding: "3px 6px", fontSize: "12px" }}
                     onClick={() =>
                       onUpdateBackground({ bg_flip_v: !composition.background.bg_flip_v })
                     }
                   >
                     ⇅ V
                   </button>
-                  <label style={{ flex: 1, fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Rot ({Math.round(composition.background.bg_rotation || 0)}°):
                     <input
                       type="range"
@@ -1558,14 +1558,14 @@ export function StudioInspector({
             {/* Effects for selected video layer */}
             {selectedVideo && (
               <div style={{ borderTop: "1px solid var(--border-color)", paddingTop: "8px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <div style={{ fontWeight: 700, color: "var(--accent-amber)", fontSize: "11.5px" }}>
+                <div style={{ fontWeight: 700, color: "var(--accent-amber)", fontSize: "12px" }}>
                   ✨ EFECTOS DE CAPA: {selectedVideo.name}
                 </div>
                 <div style={{ display: "flex", gap: "6px" }}>
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedVideo.mask_shape === "rect" ? "active" : ""}`}
-                    style={{ flex: 1, padding: "4px", fontSize: "11px" }}
+                    style={{ flex: 1, padding: "4px", fontSize: "12px" }}
                     onClick={() => onUpdateVideoLayer(selectedVideo.id, { mask_shape: "rect" })}
                   >
                     ⬛ Rectangular
@@ -1573,7 +1573,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedVideo.mask_shape === "circle" ? "active" : ""}`}
-                    style={{ flex: 1, padding: "4px", fontSize: "11px" }}
+                    style={{ flex: 1, padding: "4px", fontSize: "12px" }}
                     onClick={() => onUpdateVideoLayer(selectedVideo.id, { mask_shape: "circle" })}
                   >
                     🟢 Circular
@@ -1582,7 +1582,7 @@ export function StudioInspector({
 
                 <div style={{ display: "flex", gap: "8px" }}>
                   {selectedVideo.mask_shape === "rect" && (
-                    <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                    <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                       Esquinas ({selectedVideo.border_radius}px):
                       <input
                         type="range"
@@ -1596,7 +1596,7 @@ export function StudioInspector({
                       />
                     </label>
                   )}
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Opacidad ({Math.round(selectedVideo.opacity * 100)}%):
                     <input
                       type="range"
@@ -1612,7 +1612,7 @@ export function StudioInspector({
                 </div>
 
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <label style={{ flex: 1, fontSize: "11px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Borde ({selectedVideo.border_width}px):
                     <input
                       type="range"
@@ -1631,7 +1631,7 @@ export function StudioInspector({
                     onChange={(e) => onUpdateVideoLayer(selectedVideo.id, { border_color: e.target.value })}
                     style={{ width: "30px", height: "24px", border: "none", cursor: "pointer" }}
                   />
-                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", cursor: "pointer" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", cursor: "pointer" }}>
                     <input
                       type="checkbox"
                       checked={selectedVideo.shadow}
@@ -1643,7 +1643,7 @@ export function StudioInspector({
 
                 {/* Color DaVinci */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Brillo ({Math.round(selectedVideo.brightness * 100)}%):
                     <input
                       type="range"
@@ -1656,7 +1656,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Contraste ({selectedVideo.contrast.toFixed(2)}):
                     <input
                       type="range"
@@ -1669,7 +1669,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Saturación ({selectedVideo.saturation.toFixed(2)}):
                     <input
                       type="range"
@@ -1682,7 +1682,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Nitidez ({selectedVideo.sharpness.toFixed(1)}):
                     <input
                       type="range"
@@ -1697,7 +1697,7 @@ export function StudioInspector({
                   </label>
                 </div>
 
-                <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", cursor: "pointer" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", cursor: "pointer" }}>
                   <input
                     type="checkbox"
                     checked={selectedVideo.vignette}
@@ -1715,7 +1715,7 @@ export function StudioInspector({
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontWeight: 700, color: "var(--accent-amber)" }}>🔤 Textos en Lienzo</span>
-              <button type="button" className="tool-action-btn" style={{ padding: "3px 8px", fontSize: "11px" }} onClick={onAddTextLayer}>
+              <button type="button" className="tool-action-btn" style={{ padding: "3px 8px", fontSize: "12px" }} onClick={onAddTextLayer}>
                 + Añadir Texto
               </button>
             </div>
@@ -1734,7 +1734,7 @@ export function StudioInspector({
 
                 {/* 1A: One-Click CapCut / TikTok Style Presets */}
                 <div>
-                  <div style={{ fontSize: "10.5px", color: "var(--text-muted)", fontWeight: 700, marginBottom: "4px" }}>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700, marginBottom: "4px" }}>
                     ✨ Estilos Rápidos (TikTok / CapCut):
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "4px" }}>
@@ -1760,7 +1760,7 @@ export function StudioInspector({
                             padding: "1px 6px",
                             borderRadius: "4px",
                             fontWeight: 800,
-                            fontSize: "11px",
+                            fontSize: "12px",
                             background:
                               preset.patch.box_style === "none"
                                 ? "rgba(255,255,255,0.08)"
@@ -1794,7 +1794,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedText.bold ? "active" : ""}`}
-                    style={{ padding: "4px 7px", fontSize: "11px", fontWeight: 800 }}
+                    style={{ padding: "4px 7px", fontSize: "12px", fontWeight: 800 }}
                     onClick={() => onUpdateTextLayer(selectedText.id, { bold: !selectedText.bold })}
                     title="Negrita"
                   >
@@ -1803,7 +1803,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedText.italic ? "active" : ""}`}
-                    style={{ padding: "4px 7px", fontSize: "11px", fontStyle: "italic" }}
+                    style={{ padding: "4px 7px", fontSize: "12px", fontStyle: "italic" }}
                     onClick={() => onUpdateTextLayer(selectedText.id, { italic: !selectedText.italic })}
                     title="Cursiva"
                   >
@@ -1812,7 +1812,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className={`tool-action-btn ${selectedText.uppercase ? "active" : ""}`}
-                    style={{ padding: "4px 6px", fontSize: "10.5px", fontWeight: 700 }}
+                    style={{ padding: "4px 6px", fontSize: "12px", fontWeight: 700 }}
                     onClick={() => onUpdateTextLayer(selectedText.id, { uppercase: !selectedText.uppercase })}
                     title="Convertir a MAYÚSCULAS"
                   >
@@ -1838,7 +1838,7 @@ export function StudioInspector({
                         key={bs.id}
                         type="button"
                         className={`tool-action-btn ${active ? "active" : ""}`}
-                        style={{ padding: "4px 2px", fontSize: "10px", fontWeight: 700 }}
+                        style={{ padding: "4px 2px", fontSize: "12px", fontWeight: 700 }}
                         onClick={() =>
                           onUpdateTextLayer(selectedText.id, {
                             box_style: bs.id,
@@ -1855,7 +1855,7 @@ export function StudioInspector({
 
                 {/* Quick color palettes + individual pickers */}
                 <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>Paletas:</span>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Paletas:</span>
                   {QUICK_TEXT_PALETTES.map((pal) => (
                     <button
                       key={pal.name}
@@ -1889,7 +1889,7 @@ export function StudioInspector({
                         key={al}
                         type="button"
                         className={`tool-action-btn ${(selectedText.align || "center") === al ? "active" : ""}`}
-                        style={{ padding: "2px 6px", fontSize: "10px" }}
+                        style={{ padding: "2px 6px", fontSize: "12px" }}
                         onClick={() => onUpdateTextLayer(selectedText.id, { align: al })}
                         title={`Alinear ${al}`}
                       >
@@ -1900,7 +1900,7 @@ export function StudioInspector({
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "5px" }}>
-                  <label style={{ fontSize: "10px" }}>
+                  <label style={{ fontSize: "12px" }}>
                     Texto
                     <input
                       type="color"
@@ -1909,7 +1909,7 @@ export function StudioInspector({
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10px" }}>
+                  <label style={{ fontSize: "12px" }}>
                     Caja
                     <input
                       type="color"
@@ -1918,7 +1918,7 @@ export function StudioInspector({
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10px" }}>
+                  <label style={{ fontSize: "12px" }}>
                     Borde
                     <input
                       type="color"
@@ -1927,7 +1927,7 @@ export function StudioInspector({
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10px" }}>
+                  <label style={{ fontSize: "12px" }}>
                     Neón
                     <input
                       type="color"
@@ -1945,7 +1945,7 @@ export function StudioInspector({
 
                 {/* Size, Box Opacity, Radius, Padding, Border Width, Max Width */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Tamaño ({selectedText.font_size}px):
                     <input
                       type="range"
@@ -1958,7 +1958,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Opacidad Caja ({Math.round(selectedText.bg_opacity * 100)}%):
                     <input
                       type="range"
@@ -1971,7 +1971,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Redondeo ({selectedText.box_radius ?? 14}px):
                     <input
                       type="range"
@@ -1984,7 +1984,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Relleno Caja ({selectedText.bg_padding}px):
                     <input
                       type="range"
@@ -1997,7 +1997,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Grosor Borde ({selectedText.border_width}px):
                     <input
                       type="range"
@@ -2010,7 +2010,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Ancho Máx ({Math.round((selectedText.max_width_pct ?? 0.86) * 100)}%):
                     <input
                       type="range"
@@ -2023,7 +2023,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Interlineado ({(selectedText.line_height ?? 1.2).toFixed(2)}):
                     <input
                       type="range"
@@ -2036,7 +2036,7 @@ export function StudioInspector({
                       style={{ width: "100%" }}
                     />
                   </label>
-                  <label style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     Espaciado ({selectedText.letter_spacing ?? 0}px):
                     <input
                       type="range"
@@ -2053,7 +2053,7 @@ export function StudioInspector({
 
                 {/* Shadow / Neon Glow + Entrance Animation */}
                 <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10.5px", cursor: "pointer" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", cursor: "pointer" }}>
                     <input
                       type="checkbox"
                       checked={selectedText.shadow}
@@ -2061,7 +2061,7 @@ export function StudioInspector({
                     />
                     Sombra
                   </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10.5px", cursor: "pointer" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", cursor: "pointer" }}>
                     <input
                       type="checkbox"
                       checked={!!selectedText.glow_enabled}
@@ -2071,7 +2071,7 @@ export function StudioInspector({
                     />
                     Brillo Neón
                   </label>
-                  <span style={{ fontSize: "10.5px", color: "var(--text-muted)", marginLeft: "auto" }}>Anim:</span>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)", marginLeft: "auto" }}>Anim:</span>
                   {(
                     [
                       { id: "none", label: "Fijo" },
@@ -2083,7 +2083,7 @@ export function StudioInspector({
                       key={an.id}
                       type="button"
                       className={`tool-action-btn ${(selectedText.animation || "none") === an.id ? "active" : ""}`}
-                      style={{ padding: "2px 6px", fontSize: "10px" }}
+                      style={{ padding: "2px 6px", fontSize: "12px" }}
                       onClick={() => onUpdateTextLayer(selectedText.id, { animation: an.id })}
                     >
                       {an.label}
@@ -2093,14 +2093,14 @@ export function StudioInspector({
 
                 {/* Time range */}
                 <div style={{ display: "flex", gap: "8px" }}>
-                  <label style={{ flex: 1, fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Desde (s):
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       className="search-input"
-                      style={{ width: "100%", padding: "4px", fontSize: "11px" }}
+                      style={{ width: "100%", padding: "4px", fontSize: "12px" }}
                       placeholder="Todo"
                       value={selectedText.start_time ?? ""}
                       onChange={(e) =>
@@ -2110,14 +2110,14 @@ export function StudioInspector({
                       }
                     />
                   </label>
-                  <label style={{ flex: 1, fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  <label style={{ flex: 1, fontSize: "12px", color: "var(--text-muted)" }}>
                     Hasta (s):
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       className="search-input"
-                      style={{ width: "100%", padding: "4px", fontSize: "11px" }}
+                      style={{ width: "100%", padding: "4px", fontSize: "12px" }}
                       placeholder="Todo"
                       value={selectedText.end_time ?? ""}
                       onChange={(e) =>
@@ -2130,7 +2130,7 @@ export function StudioInspector({
                 </div>
               </div>
             ) : (
-              <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                 Pulsa "+ Añadir Texto" o haz clic en un texto del lienzo para editarlo.
               </div>
             )}
@@ -2145,7 +2145,7 @@ export function StudioInspector({
                   <button
                     type="button"
                     className="btn-thumb-save"
-                    style={{ padding: "2px 8px", fontSize: "10px", color: "var(--accent-red, #ef4444)" }}
+                    style={{ padding: "2px 8px", fontSize: "12px", color: "var(--accent-red, #ef4444)" }}
                     onClick={onClearAiSubtitles}
                   >
                     🗑️ Quitar
@@ -2158,7 +2158,7 @@ export function StudioInspector({
                 style={{
                   width: "100%",
                   padding: "9px 12px",
-                  background: "linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)",
+                  background: "var(--accent-theme)",
                   color: "#fff",
                   border: "none",
                   borderRadius: "7px",
@@ -2182,7 +2182,7 @@ export function StudioInspector({
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-                    <span style={{ fontSize: "11px", fontWeight: 700, color: "#22c55e" }}>
+                    <span style={{ fontSize: "12px", fontWeight: 700, color: "#22c55e" }}>
                       ✓ {aiSubsPhrases.length} Frases Sincronizadas
                     </span>
                     <span style={{ fontSize: "9.5px", color: "var(--text-muted)" }}>
@@ -2194,7 +2194,7 @@ export function StudioInspector({
                       type="button"
                       className="tool-action-btn"
                       disabled={isExportingAlpha}
-                      style={{ flex: 1, fontSize: "10.5px", padding: "5px" }}
+                      style={{ flex: 1, fontSize: "12px", padding: "5px" }}
                       onClick={onExportTransparentSubtitles}
                     >
                       {isExportingAlpha
@@ -2210,7 +2210,7 @@ export function StudioInspector({
                           e.target.value === "auto" ? "auto" : parseInt(e.target.value) || 60
                         )
                       }
-                      style={{ fontSize: "10px", padding: "4px" }}
+                      style={{ fontSize: "12px", padding: "4px" }}
                     >
                       <option value="auto">⚡ {Math.round(videoMeta?.fps || 60)}fps</option>
                       <option value="60">60fps</option>
@@ -2219,7 +2219,7 @@ export function StudioInspector({
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ fontSize: "10.5px", padding: "5px" }}
+                      style={{ fontSize: "12px", padding: "5px" }}
                       onClick={onExportSrtAssFiles}
                     >
                       📄 .SRT/.ASS
@@ -2230,7 +2230,7 @@ export function StudioInspector({
                 <input
                   type="text"
                   className="search-input"
-                  style={{ width: "100%", padding: "5px 8px", fontSize: "11px" }}
+                  style={{ width: "100%", padding: "5px 8px", fontSize: "12px" }}
                   value={subtitleText}
                   onChange={(e) => onChangeSubtitleText(e.target.value)}
                   placeholder="Subtítulo fijo opcional..."
@@ -2258,7 +2258,7 @@ export function StudioInspector({
               <button
                 type="button"
                 className="btn-thumb-save"
-                style={{ padding: "6px 12px", fontSize: "11.5px", fontWeight: 700 }}
+                style={{ padding: "6px 12px", fontSize: "12px", fontWeight: 700 }}
                 onClick={() => {
                   const clean = presetName.trim() || `Plantilla ${presets.length + 1}`;
                   onSavePreset(clean);
@@ -2269,11 +2269,11 @@ export function StudioInspector({
               </button>
             </div>
 
-            <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "11px", marginTop: "4px" }}>
+            <div style={{ fontWeight: 700, color: "var(--text-muted)", fontSize: "12px", marginTop: "4px" }}>
               TUS PLANTILLAS GUARDADAS ({presets.length})
             </div>
             {presets.length === 0 ? (
-              <div style={{ color: "var(--text-muted)", fontSize: "11px", padding: "12px", textAlign: "center" }}>
+              <div style={{ color: "var(--text-muted)", fontSize: "12px", padding: "12px", textAlign: "center" }}>
                 Aún no has guardado plantillas personalizadas. Configura tus cámaras, fondo y textos y guárdala arriba.
               </div>
             ) : (
@@ -2295,14 +2295,14 @@ export function StudioInspector({
                       <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {p.name}
                       </div>
-                      <div style={{ fontSize: "10px", color: "var(--text-muted)" }}>
+                      <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                         {p.composition.aspect_ratio} • {p.composition.video_layers.length} capas • Fondo {p.composition.background.kind}
                       </div>
                     </div>
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ padding: "4px 8px", fontSize: "11px" }}
+                      style={{ padding: "4px 8px", fontSize: "12px" }}
                       onClick={() => onLoadPreset(p)}
                     >
                       Cargar
@@ -2310,7 +2310,7 @@ export function StudioInspector({
                     <button
                       type="button"
                       className="btn-cancel"
-                      style={{ padding: "4px 7px", fontSize: "11px" }}
+                      style={{ padding: "4px 7px", fontSize: "12px" }}
                       onClick={() => onDeletePreset(p.id)}
                     >
                       ✕
@@ -2351,7 +2351,7 @@ export function StudioInspector({
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--accent-amber)", fontWeight: 700 }}>
+            <span style={{ fontSize: "12px", color: "var(--accent-amber)", fontWeight: 700 }}>
               🎬 {proClipProgress ? proClipProgress.status : "Renderizando con FFmpeg..."}
             </span>
             <span style={{ fontFamily: "monospace", fontSize: "12px", color: "var(--accent-amber)", fontWeight: 800 }}>
@@ -2364,7 +2364,7 @@ export function StudioInspector({
               style={{ width: `${proClipProgress ? Math.max(3, proClipProgress.percent) : 3}%` }}
             />
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10.5px", color: "var(--text-muted)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "var(--text-muted)" }}>
             <span>
               {proClipProgress
                 ? `${formatSeconds(proClipProgress.current_seconds)} / ${formatSeconds(proClipProgress.total_seconds)}`
@@ -2376,7 +2376,7 @@ export function StudioInspector({
       )}
 
       {!isClipping && clipMessage && (
-        <div style={{ fontSize: "11.5px", color: "var(--accent-amber)", textAlign: "center" }}>
+        <div style={{ fontSize: "12px", color: "var(--accent-amber)", textAlign: "center" }}>
           {clipMessage}
         </div>
       )}

@@ -426,6 +426,7 @@ impl FfmpegEngine {
     }
 
     /// Compresses a video using either CRF/CQ or 2-pass target MB with HandBrake-style controls.
+    #[allow(clippy::too_many_arguments)]
     pub async fn compress_video(
         &self,
         app_handle: Option<&tauri::AppHandle>,
@@ -1054,11 +1055,10 @@ impl FfmpegEngine {
                     .map(|e| e.eq_ignore_ascii_case(&container))
                     .unwrap_or(false);
                 if same_ext {
-                    if tokio::fs::remove_file(in_p).await.is_ok() {
-                        if tokio::fs::rename(out_p, in_p).await.is_ok() {
+                    if tokio::fs::remove_file(in_p).await.is_ok()
+                        && tokio::fs::rename(out_p, in_p).await.is_ok() {
                             final_output_path = resolved.clone();
                         }
-                    }
                 } else {
                     let _ = tokio::fs::remove_file(in_p).await;
                 }

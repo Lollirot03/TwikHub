@@ -278,14 +278,13 @@ impl StorageManager {
         let _guard = self.config_lock.lock();
         if let Ok(data) = fs::read_to_string(&self.config_path) {
             if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&data) {
-                if !cfg.history.is_empty() {
-                    if self.replace_history_in_db(&cfg.history).is_ok() {
+                if !cfg.history.is_empty()
+                    && self.replace_history_in_db(&cfg.history).is_ok() {
                         cfg.history.clear();
                         if let Ok(cleaned) = serde_json::to_string_pretty(&cfg) {
                             let _ = Self::write_atomic(&self.config_path, &cleaned);
                         }
                     }
-                }
             }
         }
     }
@@ -528,6 +527,12 @@ impl StorageManager {
             let _ = path;
             None
         }
+    }
+}
+
+impl Default for StorageManager {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

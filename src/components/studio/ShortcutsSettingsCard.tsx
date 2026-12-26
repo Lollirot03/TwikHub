@@ -49,7 +49,7 @@ export function ShortcutsSettingsCard({ shortcuts, onUpdateShortcuts }: Shortcut
         <button
           type="button"
           className="tool-action-btn"
-          style={{ padding: "5px 12px", fontSize: "11.5px" }}
+          style={{ padding: "5px 12px", fontSize: "12px" }}
           onClick={() => {
             setCapturingAction(null);
             onUpdateShortcuts({ ...DEFAULT_STUDIO_SHORTCUTS });
@@ -92,7 +92,7 @@ export function ShortcutsSettingsCard({ shortcuts, onUpdateShortcuts }: Shortcut
                 <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#e2e8f0" }}>
                   {info.label}
                 </div>
-                <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{info.desc}</div>
+                <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>{info.desc}</div>
               </div>
               <button
                 type="button"
@@ -101,7 +101,7 @@ export function ShortcutsSettingsCard({ shortcuts, onUpdateShortcuts }: Shortcut
                   minWidth: "110px",
                   padding: "6px 10px",
                   fontFamily: "monospace",
-                  fontSize: "11.5px",
+                  fontSize: "12px",
                   fontWeight: 700,
                   textAlign: "center",
                   flexShrink: 0,

@@ -2547,7 +2547,7 @@ pre,
 
 .daemon-rule-card.processing {
   border-color: var(--border-color);
-  border-left: 3px solid #38bdf8;
+  border-left: 3px solid var(--accent-theme);
   background: var(--bg-card);
 }
 
@@ -2792,8 +2792,8 @@ pre,
 }
 
 .tool-action-btn.purple:hover {
-  background-color: #3b0764;
-  border-color: #9333ea;
+  background-color: var(--bg-card-hover);
+  border-color: var(--accent-theme);
 }
 
 .anti-stretch-badge {
@@ -3449,15 +3449,15 @@ pre,
 
 .toast-item.clickable:hover {
   transform: translateY(-2px);
-  border-color: var(--accent-theme, #a855f7);
+  border-color: var(--accent-theme);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
 }
 
 .toast-action-hint {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  color: var(--accent-theme, #a855f7);
+  color: var(--accent-theme);
 }
 
 .toast-icon {
@@ -5371,7 +5371,7 @@ input[type="checkbox"] {
 }
 
 .preview-val.highlight {
-  color: #38bdf8;
+  color: var(--accent-theme);
   font-weight: 700;
 }
 
@@ -5682,8 +5682,8 @@ input[type="checkbox"] {
 }
 
 .btn-set-mark:hover {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: #38bdf8;
+  background: var(--accent-glow);
+  border-color: var(--accent-theme);
   color: #fff;
 }
 
@@ -6803,13 +6803,13 @@ input[type="checkbox"] {
 }
 
 .ai-modal-hardware-badge {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
+  color: var(--accent-theme);
+  background: var(--accent-glow);
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  border: 1px solid var(--accent-theme);
 }
 
 .ai-modal-tabs {
@@ -6955,12 +6955,12 @@ input[type="checkbox"] {
 
 .ai-progress-fill {
   height: 100%;
-  background-color: #2563eb;
+  background-color: var(--accent-theme);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
-  font-size: 10.5px;
+  color: var(--accent-contrast);
+  font-size: 12px;
   font-weight: bold;
   transition: width 0.3s ease;
   position: relative;
@@ -6968,7 +6968,7 @@ input[type="checkbox"] {
 }
 
 .ai-progress-fill.is-active {
-  background-color: #2563eb;
+  background-color: var(--accent-theme);
   background-image: linear-gradient(
     45deg,
     rgba(255, 255, 255, 0.22) 25%,
@@ -7044,7 +7044,7 @@ input[type="checkbox"] {
 
 .ai-table-edit-input:focus {
   background: #171b26;
-  border-color: #38bdf8;
+  border-color: var(--accent-theme);
 }
 
 /* PALETTE PICKERS */
@@ -7115,7 +7115,7 @@ input[type="checkbox"] {
 .ai-preview-header {
   font-size: 12.5px;
   font-weight: 700;
-  color: #38bdf8;
+  color: var(--accent-theme);
   margin-bottom: 8px;
   width: 100%;
 }
@@ -7145,8 +7145,8 @@ input[type="checkbox"] {
   left: 8%;
   right: 8%;
   bottom: 8%;
-  border: 1px dashed rgba(56, 189, 248, 0.45);
-  background: rgba(56, 189, 248, 0.05);
+  border: 1px dashed var(--accent-theme);
+  background: var(--accent-glow);
   pointer-events: none;
   display: flex;
   align-items: flex-start;
@@ -7155,9 +7155,9 @@ input[type="checkbox"] {
 }
 
 .ai-safe-zone-16-9 span {
-  font-size: 8px;
-  color: #38bdf8;
-  opacity: 0.8;
+  font-size: 12px;
+  color: var(--accent-theme);
+  opacity: 0.85;
 }
 
 .ai-phone-canvas.dragging {

@@ -136,11 +136,10 @@ impl FfmpegEngine {
                 if video_start.is_none() {
                     video_start = Some(parse_start(trimmed).unwrap_or(0.0));
                 }
-            } else if trimmed.starts_with("Stream #") && trimmed.contains("Audio:") {
-                if audio_start.is_none() {
+            } else if trimmed.starts_with("Stream #") && trimmed.contains("Audio:")
+                && audio_start.is_none() {
                     audio_start = Some(parse_start(trimmed).unwrap_or(0.0));
                 }
-            }
         }
 
         (video_start, audio_start, duration_secs)
@@ -1050,11 +1049,11 @@ impl FfmpegEngine {
                 let end_val = rest
                     .split('|')
                     .next()
-                    .and_then(|s| s.trim().split_whitespace().next())
+                    .and_then(|s| s.split_whitespace().next())
                     .and_then(|tok| tok.parse::<f64>().ok());
                 let dur_val = line
                     .find("silence_duration:")
-                    .and_then(|dpos| line[dpos + "silence_duration:".len()..].trim().split_whitespace().next())
+                    .and_then(|dpos| line[dpos + "silence_duration:".len()..].split_whitespace().next())
                     .and_then(|tok| tok.parse::<f64>().ok());
                 if let Some(end_s) = end_val {
                     let start_s = pending_start.take().unwrap_or_else(|| (end_s - dur_val.unwrap_or(0.0)).max(0.0));

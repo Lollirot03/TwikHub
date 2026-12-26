@@ -52,7 +52,7 @@ export function PreviewModal({ media, onClose, onEditInStudio }: PreviewModalPro
         <div className="video-preview-footer">
           <span
             style={{
-              fontSize: "11.5px",
+              fontSize: "12px",
               color: "var(--text-muted)",
               maxWidth: "40%",
               overflow: "hidden",
@@ -67,7 +67,7 @@ export function PreviewModal({ media, onClose, onEditInStudio }: PreviewModalPro
             <button
               type="button"
               className="ai-btn-secondary"
-              style={{ padding: "6px 10px", fontSize: "11.5px" }}
+              style={{ padding: "6px 10px", fontSize: "12px" }}
               disabled={Boolean(toolBusy)}
               onClick={async () => {
                 setToolBusy("frame");
@@ -91,7 +91,7 @@ export function PreviewModal({ media, onClose, onEditInStudio }: PreviewModalPro
             <button
               type="button"
               className="ai-btn-secondary"
-              style={{ padding: "6px 10px", fontSize: "11.5px" }}
+              style={{ padding: "6px 10px", fontSize: "12px" }}
               disabled={Boolean(toolBusy)}
               onClick={async () => {
                 setToolBusy("audio");
@@ -114,7 +114,7 @@ export function PreviewModal({ media, onClose, onEditInStudio }: PreviewModalPro
             <button
               type="button"
               className="ai-btn-secondary"
-              style={{ padding: "6px 12px", fontSize: "11.5px" }}
+              style={{ padding: "6px 12px", fontSize: "12px" }}
               onClick={() => invoke("open_media_file", { path: media.path }).catch(console.warn)}
               title="Abrir en reproductor del sistema de Windows"
             >
@@ -123,7 +123,7 @@ export function PreviewModal({ media, onClose, onEditInStudio }: PreviewModalPro
             <button
               type="button"
               className="ai-btn-secondary"
-              style={{ padding: "6px 12px", fontSize: "11.5px" }}
+              style={{ padding: "6px 12px", fontSize: "12px" }}
               onClick={() => invoke("open_in_file_manager", { path: media.path }).catch(console.warn)}
               title="Abrir carpeta contenedora en el explorador"
             >
@@ -132,7 +132,7 @@ export function PreviewModal({ media, onClose, onEditInStudio }: PreviewModalPro
             <button
               type="button"
               className="ai-btn-primary"
-              style={{ padding: "6px 14px", fontSize: "11.5px" }}
+              style={{ padding: "6px 14px", fontSize: "12px" }}
               onClick={() => {
                 onEditInStudio(media.path);
                 onClose();

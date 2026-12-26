@@ -26,7 +26,10 @@ import {
 } from "lucide-react";
 import "./App.css";
 import appLogo from "./assets/app-logo.png";
-import { AiSubtitleModal, PRESET_STYLES, SubtitleStyleConfig } from "./components/AiSubtitleModal";
+import { PRESET_STYLES, type SubtitleStyleConfig } from "./types/subtitles";
+const AiSubtitleModal = lazy(() =>
+  import("./components/AiSubtitleModal").then((m) => ({ default: m.AiSubtitleModal }))
+);
 import type { BatchPreviewState } from "./components/BatchPreviewModal";
 import { ContextMenu } from "./components/ContextMenu";
 import type { CustomCompressRequest, VideoCompressionAnalysis } from "./components/CompressModal";
@@ -77,6 +80,12 @@ const NativePlayerModal = lazy(() =>
 );
 const StatsModal = lazy(() =>
   import("./components/StatsModal").then((m) => ({ default: m.StatsModal }))
+);
+const WebDownloaderTab = lazy(() =>
+  import("./components/WebDownloaderTab").then((m) => ({ default: m.WebDownloaderTab }))
+);
+const BatchTab = lazy(() =>
+  import("./components/BatchTab").then((m) => ({ default: m.BatchTab }))
 );
 import type { StudioSelection } from "./components/studio/StudioCanvas";
 const StudioCanvas = lazy(() =>
@@ -535,11 +544,20 @@ export default function App() {
   const [studioExportFormat, setStudioExportFormat] = useState<"mp4" | "mov_pcm" | "mov_pcm24">("mp4");
 
   useEffect(() => {
+    const needsLiveTick =
+      activeTab === "discover" ||
+      activeTab === "saved" ||
+      activeTab === "daemon" ||
+      activeTab === "queue";
+    if (!needsLiveTick) return;
+
     const timer = setInterval(() => {
-      setLiveTick(Date.now());
+      if (document.visibilityState === "visible") {
+        setLiveTick(Date.now());
+      }
     }, 15000);
     return () => clearInterval(timer);
-  }, []);
+  }, [activeTab]);
 
   // Estudio de Encuadre Pro (Lienzo DaVinci Multi-Capa, Multi-Corte & Diseños)
   const [clipInput, setClipInput] = useState("");
@@ -706,6 +724,8 @@ export default function App() {
 
   // Progreso de exportación de subtítulos alfa (ProRes 4444)
   const [isExportingAlpha, setIsExportingAlpha] = useState(false);
+  const [standaloneAlphaExporting, setStandaloneAlphaExporting] = useState(false);
+  const [hasOpenedSubtitlesStudio, setHasOpenedSubtitlesStudio] = useState(false);
   const [subtitleFps, setSubtitleFps] = useState<number | "auto">("auto");
   const [alphaProgress, setAlphaProgress] = useState<{
     percent: number;
@@ -5901,7 +5921,13 @@ prev
   ).length;
   const hasDaemonRecording = daemonTargets.some((t) => t.is_recording);
   const shouldPreventSleep =
-    activeDownloadCount > 0 || isClipping || isExportingAlpha || hasDaemonRecording || isCompressQueueRunning;
+    activeDownloadCount > 0 || isClipping || isExportingAlpha || standaloneAlphaExporting || hasDaemonRecording || isCompressQueueRunning;
+
+  useEffect(() => {
+    if (activeTab === "subtitles_studio") {
+      setHasOpenedSubtitlesStudio(true);
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     invoke("set_system_wake_lock", { preventSleep: shouldPreventSleep }).catch(() => {});
@@ -5992,7 +6018,7 @@ pushRecentSearch(raw);
         style={{
           height: inline ? "26px" : "28px",
   padding: inline ? "0 8px" : "0 10px",
-          fontSize: "11.5px",
+          fontSize: "12px",
           display: "inline-flex",
           alignItems: "center",
           gap: "5px",
@@ -6150,8 +6176,10 @@ pushRecentSearch(raw);
               }}
             >
               <span>Estudio</span>
-              {compressPendingOrActiveCount > 0 && (
-                <span className="top-dock-badge">{compressPendingOrActiveCount}</span>
+              {(compressPendingOrActiveCount > 0 || standaloneAlphaExporting) && (
+                <span className="top-dock-badge">
+                  {compressPendingOrActiveCount + (standaloneAlphaExporting ? 1 : 0)}
+                </span>
               )}
             </button>
           )}
@@ -6290,7 +6318,7 @@ pushRecentSearch(raw);
                   <Minimize2 size={14} />
                   <span>Minimizar a bandeja</span>
                 </button>
-                <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "11.5px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ borderTop: "1px solid var(--border-color)", marginTop: "4px", padding: "6px 10px 3px", fontSize: "12px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span>TwikHub v1.0.18</span>
                   <span>by <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                 </div>
@@ -6410,6 +6438,11 @@ pushRecentSearch(raw);
                 onClick={() => setActiveTab("subtitles_studio")}
               >
                 <span>Subtítulos Alfa (SRT)</span>
+                {standaloneAlphaExporting && (
+                  <span className="section-tab-count" title="Exportación Alfa en curso">
+                    ●
+                  </span>
+                )}
               </button>
             )}
             {enabledModules.compressor && (
@@ -6582,7 +6615,7 @@ pushRecentSearch(raw);
                             <span className="badge-tag" style={{ opacity: 0.85 }}>Desconectado</span>
                           )}
                           {channel.followers_count ? (
-                            <span className="channel-unified-sub" style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                            <span className="channel-unified-sub" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                               {channel.followers_count.toLocaleString()} seguidores
                             </span>
                           ) : null}
@@ -6680,7 +6713,7 @@ pushRecentSearch(raw);
                         {channel.last_broadcast_game ? ` · ${channel.last_broadcast_game}` : ""}
                       </span>
                       {channel.last_broadcast_time && (
-                        <span style={{ flexShrink: 0, fontSize: "11.5px" }}>
+                        <span style={{ flexShrink: 0, fontSize: "12px" }}>
                           {new Date(channel.last_broadcast_time).toLocaleString()}
                         </span>
                       )}
@@ -6942,7 +6975,7 @@ pushRecentSearch(raw);
                                     <button
                                       type="button"
                                       className="dl-action-btn"
-                                      style={{ padding: "2px 7px", fontSize: "11px" }}
+                                      style={{ padding: "2px 7px", fontSize: "12px" }}
                                       onClick={() => setDiscoverM3u8State(null)}
                                     >
                                       ✕
@@ -6961,13 +6994,13 @@ pushRecentSearch(raw);
                                             type="text"
                                             readOnly
                                             className="search-input"
-                                            style={{ flex: 1, minWidth: "180px", padding: "4px 8px", fontSize: "11px" }}
+                                            style={{ flex: 1, minWidth: "180px", padding: "4px 8px", fontSize: "12px" }}
                                             value={discoverM3u8State.links.source_m3u8}
                                           />
                                           <button
                                             type="button"
                                             className="btn-thumb-save"
-                                            style={{ padding: "4px 9px", fontSize: "11px" }}
+                                            style={{ padding: "4px 9px", fontSize: "12px" }}
                                             onClick={() => {
                                               navigator.clipboard?.writeText(discoverM3u8State.links!.source_m3u8!);
                                               showToast("Copiado", "M3U8 Source copiado al portapapeles.", "success");
@@ -6978,7 +7011,7 @@ pushRecentSearch(raw);
                                           <button
                                             type="button"
                                             className="download-action-btn"
-                                            style={{ padding: "4px 10px", fontSize: "11px" }}
+                                            style={{ padding: "4px 10px", fontSize: "12px" }}
                                             onClick={() =>
                                               handleDirectM3u8Download(
                                                 discoverM3u8State.links!.source_m3u8!,
@@ -6995,18 +7028,18 @@ pushRecentSearch(raw);
                                       )}
                                       {discoverM3u8State.links.dvr_source_m3u8 ? (
                                         <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-                                          <span style={{ color: "#38bdf8", fontWeight: 700 }}>⏪ DVR (Desde Min. 0):</span>
+                                          <span style={{ color: "var(--accent-theme)", fontWeight: 700 }}>⏪ DVR (Desde Min. 0):</span>
                                           <input
                                             type="text"
                                             readOnly
                                             className="search-input"
-                                            style={{ flex: 1, minWidth: "180px", padding: "4px 8px", fontSize: "11px" }}
+                                            style={{ flex: 1, minWidth: "180px", padding: "4px 8px", fontSize: "12px" }}
                                             value={discoverM3u8State.links.dvr_source_m3u8}
                                           />
                                           <button
                                             type="button"
                                             className="btn-thumb-save"
-                                            style={{ padding: "4px 9px", fontSize: "11px" }}
+                                            style={{ padding: "4px 9px", fontSize: "12px" }}
                                             onClick={() => {
                                               navigator.clipboard?.writeText(discoverM3u8State.links!.dvr_source_m3u8!);
                                               showToast("Copiado", "M3U8 DVR (desde 0) copiado al portapapeles.", "success");
@@ -7017,7 +7050,7 @@ pushRecentSearch(raw);
                                           <button
                                             type="button"
                                             className="download-action-btn"
-                                            style={{ padding: "4px 10px", fontSize: "11px" }}
+                                            style={{ padding: "4px 10px", fontSize: "12px" }}
                                             onClick={() =>
                                               handleDirectM3u8Download(
                                                 discoverM3u8State.links!.dvr_source_m3u8!,
@@ -7032,7 +7065,7 @@ pushRecentSearch(raw);
                                           </button>
                                         </div>
                                       ) : (
-                                        <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                                        <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                                           ℹ️ DVR desde minuto 0 no disponible aún (el canal puede tener VODs desactivados o recién inició).
                                         </div>
                                       )}
@@ -7569,7 +7602,7 @@ pushRecentSearch(raw);
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>Radar cada 25s</span>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Radar cada 25s</span>
                   <button
                     className="tool-action-btn"
                     disabled={daemonChecking}
@@ -7635,7 +7668,7 @@ pushRecentSearch(raw);
                 {daemonAdvancedOpen && (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px", paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>🎯 Modo al Iniciar Directo:</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎯 Modo al Iniciar Directo:</label>
                       <select
                         className="platform-select"
                         style={{ width: "100%", padding: "6px 8px" }}
@@ -7648,7 +7681,7 @@ pushRecentSearch(raw);
                       </select>
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>📺 Anuncios (Ads):</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>📺 Anuncios (Ads):</label>
                       <select
                         className="platform-select"
                         style={{ width: "100%", padding: "6px 8px" }}
@@ -7661,7 +7694,7 @@ pushRecentSearch(raw);
                       </select>
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>🎬 Formato de salida:</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎬 Formato de salida:</label>
                       <select
                         className="platform-select"
                         style={{ width: "100%", padding: "6px 8px" }}
@@ -7678,7 +7711,7 @@ pushRecentSearch(raw);
                       </select>
                     </div>
                     <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: "4px" }}>
-                      <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11.5px", color: "var(--text-main)", cursor: "pointer" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--text-main)", cursor: "pointer" }}>
                         <input
                           type="checkbox"
                           checked={newRuleStableSync}
@@ -7688,7 +7721,7 @@ pushRecentSearch(raw);
                       </label>
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>🎮 Juego / Filtro (Opcional):</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎮 Juego / Filtro (Opcional):</label>
                       <input
                         type="text"
                         className="search-input"
@@ -7699,7 +7732,7 @@ pushRecentSearch(raw);
                       />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>🔍 Filtro de Título / Palabras:</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🔍 Filtro de Título / Palabras:</label>
                       <input
                         type="text"
                         className="search-input"
@@ -7710,7 +7743,7 @@ pushRecentSearch(raw);
                       />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>Webhook Discord (Alertas Live):</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>Webhook Discord (Alertas Live):</label>
                       <input
                         type="text"
                         className="search-input"
@@ -7721,7 +7754,7 @@ pushRecentSearch(raw);
                       />
                     </div>
                     <div>
-                      <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px", cursor: "pointer" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px", cursor: "pointer" }}>
                         <input
                           type="checkbox"
                           checked={newRuleUseTemplate}
@@ -7740,7 +7773,7 @@ pushRecentSearch(raw);
                       />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>Carpeta destino (Opcional):</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>Carpeta destino (Opcional):</label>
                       <div style={{ display: "flex", gap: "6px" }}>
                         <input
                           type="text"
@@ -7753,7 +7786,7 @@ pushRecentSearch(raw);
                         <button
                           type="button"
                           className="tool-action-btn"
-                          style={{ padding: "5px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}
+                          style={{ padding: "5px 10px", fontSize: "12px", whiteSpace: "nowrap" }}
                           onClick={async () => {
                             try {
                               const dir = await invoke<string | null>("open_folder_dialog");
@@ -7890,7 +7923,7 @@ pushRecentSearch(raw);
                           <span className={`badge-tag ${target.platform}`} style={{ textTransform: "uppercase" }}>{target.platform}</span>
 
                           {target.last_checked && (
-                            <span style={{ fontSize: "11px", color: "var(--text-muted)", marginLeft: "auto" }}>
+                            <span style={{ fontSize: "12px", color: "var(--text-muted)", marginLeft: "auto" }}>
                               ⏱️ {target.last_checked}
                             </span>
                           )}
@@ -7901,7 +7934,7 @@ pushRecentSearch(raw);
                             fontSize: "12px",
                             fontWeight: 600,
                             color: isPostProcessing
-                              ? "#38bdf8"
+                              ? "var(--accent-theme)"
                               : isWaitingEnd
                               ? "var(--accent-amber)"
                               : target.is_recording
@@ -7917,7 +7950,7 @@ pushRecentSearch(raw);
                         >
                           <span>{activeStatusLabel}</span>
                           {target.is_recording && liveProg?.updatedAt && (
-                            <span style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-muted)" }}>
+                            <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-muted)" }}>
                               • Actualizado {new Date(liveProg.updatedAt).toLocaleTimeString()}
                             </span>
                           )}
@@ -7934,7 +7967,7 @@ pushRecentSearch(raw);
                               borderRadius: "7px",
                               background: "var(--bg-secondary)",
                               border: "1px solid var(--border-color)",
-                              fontSize: "11.5px",
+                              fontSize: "12px",
                               color: "var(--text-main)",
                             }}
                           >
@@ -7960,17 +7993,17 @@ pushRecentSearch(raw);
                         )}
 
                         {target.stream_title && (
-                          <div style={{ background: "var(--bg-secondary)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "4px 8px", fontSize: "11.5px", color: "var(--text-main)" }}>
+                          <div style={{ background: "var(--bg-secondary)", border: "1px solid var(--border-color)", borderRadius: "6px", padding: "4px 8px", fontSize: "12px", color: "var(--text-main)" }}>
                             <div style={{ fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={target.stream_title}>
                               📺 {target.stream_title}{target.stream_category ? ` • 🎮 ${target.stream_category}` : ""}
                             </div>
                           </div>
                         )}
 
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "11px", color: "var(--text-muted)" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "12px", color: "var(--text-muted)" }}>
                           <span>
                             Modo:{" "}
-                            <strong style={{ color: target.record_mode === "dvr_from_start" ? "#38bdf8" : target.record_mode === "notify_only" ? "#fbbf24" : "#4ade80" }}>
+                            <strong style={{ color: target.record_mode === "dvr_from_start" ? "var(--accent-theme)" : target.record_mode === "notify_only" ? "#fbbf24" : "#4ade80" }}>
                               {target.record_mode === "dvr_from_start"
                                 ? "⏪ Desde Min. 0 (DVR)"
                                 : target.record_mode === "notify_only"
@@ -8129,7 +8162,7 @@ pushRecentSearch(raw);
                           <span className="section-tab-count">{detectedM3u8History.length}</span>
                         )}
                       </div>
-                      <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "2px" }}>
+                      <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
                         {m3u8PanelOpen
                           ? "M3U8 Source y DVR (desde minuto 0) detectados al iniciar directo, o pega cualquier .m3u8 manual."
                           : "Haz clic para expandir enlaces detectados (DVR desde 0) o pegar un .m3u8 manual."}
@@ -8143,7 +8176,7 @@ pushRecentSearch(raw);
                     <button
                       type="button"
                       className="dl-action-btn"
-                      style={{ padding: "4px 10px", fontSize: "11.5px" }}
+                      style={{ padding: "4px 10px", fontSize: "12px" }}
                       onClick={() => {
                         setDetectedM3u8History([]);
                         localStorage.removeItem("twikhub_detected_m3u8_v1");
@@ -8175,7 +8208,7 @@ pushRecentSearch(raw);
                     value={manualM3u8Title}
                     onChange={(e) => setManualM3u8Title(e.target.value)}
                   />
-                  <label style={{ display: "flex", alignItems: "center", gap: "5px", fontSize: "11.5px", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "5px", fontSize: "12px", cursor: "pointer", whiteSpace: "nowrap" }}>
                     <input
                       type="checkbox"
                       checked={manualM3u8LiveTrack}
@@ -8229,7 +8262,7 @@ pushRecentSearch(raw);
                           </div>
                           <div
                             style={{
-                              fontSize: "11.5px",
+                              fontSize: "12px",
                               color: "var(--text-muted)",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
@@ -8246,7 +8279,7 @@ pushRecentSearch(raw);
                               <button
                                 type="button"
                                 className="btn-thumb-save"
-                                style={{ padding: "4px 9px", fontSize: "11px" }}
+                                style={{ padding: "4px 9px", fontSize: "12px" }}
                                 onClick={() => {
                                   navigator.clipboard?.writeText(evt.source_m3u8!);
                                   showToast("Copiado", `M3U8 Source de ${evt.channel} copiado.`, "success");
@@ -8257,7 +8290,7 @@ pushRecentSearch(raw);
                               <button
                                 type="button"
                                 className="download-action-btn"
-                                style={{ padding: "4px 10px", fontSize: "11px" }}
+                                style={{ padding: "4px 10px", fontSize: "12px" }}
                                 onClick={() =>
                                   handleDirectM3u8Download(
                                     evt.source_m3u8!,
@@ -8277,7 +8310,7 @@ pushRecentSearch(raw);
                               <button
                                 type="button"
                                 className="btn-thumb-save"
-                                style={{ padding: "4px 9px", fontSize: "11px", borderColor: "#38bdf8", color: "#38bdf8" }}
+                                style={{ padding: "4px 9px", fontSize: "12px", borderColor: "var(--accent-theme)", color: "var(--accent-theme)" }}
                                 onClick={() => {
                                   navigator.clipboard?.writeText(evt.dvr_source_m3u8!);
                                   showToast("Copiado", `M3U8 DVR (desde 0) de ${evt.channel} copiado.`, "success");
@@ -8288,7 +8321,7 @@ pushRecentSearch(raw);
                               <button
                                 type="button"
                                 className="download-action-btn"
-                                style={{ padding: "4px 10px", fontSize: "11px" }}
+                                style={{ padding: "4px 10px", fontSize: "12px" }}
                                 onClick={() =>
                                   handleDirectM3u8Download(
                                     evt.dvr_source_m3u8!,
@@ -8318,206 +8351,27 @@ pushRecentSearch(raw);
           {/* TAB 4: ADVANCED WEB DOWNLOADER (MATCHING IMAGE 6)                         */}
           {/* ========================================================================= */}
           {activeTab === "web_downloader" && (
-            <div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
-                <h2 style={{ fontSize: "17px", margin: 0 }}>🌐 Descargador Web Universal</h2>
-                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                  YouTube, TikTok, Instagram, X, Reddit • Subtítulos, SponsorBlock, galerías y MP3
-                </span>
-              </div>
-
-              <div className="batch-filter-card" style={{ padding: "10px 14px", marginBottom: "14px" }}>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <input
-                    type="text"
-                    className="search-input"
-                    style={{ flex: 1, padding: "8px 12px", fontSize: "13px" }}
-            placeholder="Pega cualquier enlace (YouTube, TikTok, Instagram, Twitter/X, Reddit...)"
-                    value={webUrl}
-                    onChange={(e) => setWebUrl(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleExtractWebMedia()}
-                  />
-                  <button className="search-btn" disabled={webExtracting} onClick={() => handleExtractWebMedia()}>
-                    {webExtracting ? "Analizando..." : "Extraer Multimedia"}
-                  </button>
-                </div>
-
-                {webError && <div style={{ color: "var(--danger)", marginTop: "6px", fontSize: "12.5px" }}>⚠️ {webError}</div>}
-                {webSuccessMessage && <div style={{ color: "var(--success)", marginTop: "6px", fontSize: "12.5px" }}>✅ {webSuccessMessage}</div>}
-              </div>
-
-              {/* Single Video Extracted Result */}
-              {webItem && !webItem.is_gallery && (
-                <div style={{ background: "var(--bg-card)", border: "1px solid var(--border-color)", borderRadius: "10px", padding: "14px", width: "100%" }}>
-                  <div style={{ display: "flex", gap: "16px" }}>
-                    <div style={{ width: "160px", aspectRatio: "16/9", borderRadius: "6px", overflow: "hidden", background: "linear-gradient(135deg, #181824 0%, #101016 100%)", flexShrink: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <span style={{ fontSize: "24px" }}>🌐</span>
-                      {webItem.thumbnail_url && (
-                        <img
-                          src={webItem.thumbnail_url}
-                          alt=""
-                          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                        />
-                      )}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: "15px", marginBottom: "4px" }}>{webItem.title}</div>
-                      <div style={{ fontSize: "12.5px", color: "var(--text-muted)", marginBottom: "12px" }}>
-                        Canal: <strong>{webItem.uploader}</strong>
-                        {webItem.duration_seconds > 0 && ` • Duración: ${formatSeconds(webItem.duration_seconds)}`}
-                      </div>
-
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        {webItem.playback_url && (
-                          <button
-                            type="button"
-                            className="tool-action-btn"
-                            style={{ padding: "10px 18px", fontSize: "13.5px", borderColor: "var(--accent-amber)" }}
-                            onClick={() =>
-                              openNativePlayer({
-                                kind: "web",
-                                id: webItem.url,
-                                title: webItem.title,
-                                subtitle: `${webItem.uploader}${webItem.duration_seconds > 0 ? ` • ${formatSeconds(webItem.duration_seconds)}` : ""}`,
-                        platform: "web",
-                                thumbnailUrl: webItem.thumbnail_url,
-                                browserUrl: webItem.url,
-                                rawItem: webItem,
-                              })
-                            }
-                          >
-                            ▶ Reproducir Aquí
-                          </button>
-                        )}
-                        <button
-                          className="download-action-btn"
-                          style={{ padding: "10px 20px", fontSize: "13.5px" }}
-                          onClick={() => {
-                            setWebModalFileName(webItem.title);
-                            setWebModalOpen(true);
-                          }}
-                        >
-                          ⚡ Abrir Opciones Avanzadas de Descarga
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Photo Gallery Result */}
-              {webItem && webItem.is_gallery && (
-                <div>
-                  <div className="gallery-selection-bar">
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 700 }}>
-                        📸 Galería ({webItem.images.length} fotos)
-                      </h3>
-                      <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                        {webSelectedImages.size} seleccionadas
-                      </span>
-                    </div>
-
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                      <button
-                        type="button"
-                        className="ai-btn-secondary"
-                        style={{ padding: "6px 12px", fontSize: "11px" }}
-                        onClick={() => {
-                          if (webSelectedImages.size === webItem.images.length) {
-                            setWebSelectedImages(new Set());
-                          } else {
-                            setWebSelectedImages(new Set(webItem.images.map((_, i) => i)));
-                          }
-                        }}
-                      >
-                        {webSelectedImages.size === webItem.images.length ? "Deseleccionar Todo" : "Seleccionar Todo"}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="ai-btn-primary"
-                        style={{ padding: "6px 14px", fontSize: "12px", fontWeight: 700 }}
-                        disabled={webDownloading || webSelectedImages.size === 0}
-                        onClick={async () => {
-                          setWebDownloading(true);
-                          try {
-                            const selectedUrls = Array.from(webSelectedImages)
-                              .map((idx) => webItem.images[idx])
-                              .filter(Boolean);
-                            const out = webDownloadDir || config?.download_dir || "C:\\Downloads";
-                            const count = await invoke<number>("download_selected_web_images", {
-                              images: selectedUrls,
-                              outputDir: out,
-                            });
-                            showToast("Fotos Descargadas", `Se guardaron ${count} imágenes en ${out}`, "success");
-                          } catch (e) {
-                            showToast("Error", `Fallo al descargar fotos: ${e}`, "error");
-                          } finally {
-                            setWebDownloading(false);
-                          }
-                        }}
-                      >
-                        {webDownloading ? "Descargando..." : `⬇ Descargar Seleccionadas (${webSelectedImages.size})`}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="download-action-btn"
-                        style={{ padding: "6px 12px", fontSize: "11px" }}
-                        disabled={webDownloading}
-                        onClick={async () => {
-                          setWebDownloading(true);
-                          try {
-                            await invoke("download_web_gallery", { url: webItem.url, outputDir: webDownloadDir || config?.download_dir || "C:\\Downloads" });
-                            showToast("Galería Completa", "Descarga de galería finalizada.", "success");
-                          } catch (e) {
-                            showToast("Error", `Fallo en galería: ${e}`, "error");
-                          } finally {
-                            setWebDownloading(false);
-                          }
-                        }}
-                      >
-                        📦 Galería Completa
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="web-gallery-grid">
-                    {webItem.images.map((img, i) => (
-                      <div
-                        key={i}
-                        className={`web-photo-card ${webSelectedImages.has(i) ? "gallery-item-selected" : ""}`}
-                        style={{
-                          cursor: "pointer",
-                  position: "relative",
-                          border: webSelectedImages.has(i) ? "2px solid #6366f1" : undefined,
-                        }}
-                        onClick={() => {
-                          setWebSelectedImages((prev) => {
-                            const n = new Set(prev);
-                            if (n.has(i)) n.delete(i);
-                            else n.add(i);
-                            return n;
-                          });
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          className="gallery-item-checkbox"
-                          checked={webSelectedImages.has(i)}
-                          onChange={() => {}}
-                        />
-                        <img src={img} alt="" loading="lazy" />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <Suspense fallback={null}>
+              <WebDownloaderTab
+                webUrl={webUrl}
+                setWebUrl={setWebUrl}
+                webExtracting={webExtracting}
+                handleExtractWebMedia={handleExtractWebMedia}
+                webError={webError}
+                webSuccessMessage={webSuccessMessage}
+                webItem={webItem}
+                openNativePlayer={openNativePlayer}
+                setWebModalFileName={setWebModalFileName}
+                setWebModalOpen={setWebModalOpen}
+                webSelectedImages={webSelectedImages}
+                setWebSelectedImages={setWebSelectedImages}
+                webDownloading={webDownloading}
+                setWebDownloading={setWebDownloading}
+                webDownloadDir={webDownloadDir}
+                config={config}
+                showToast={showToast}
+              />
+            </Suspense>
           )}
 
           {/* ========================================================================= */}
@@ -8983,7 +8837,7 @@ pushRecentSearch(raw);
                           <button
                             type="button"
                             className="btn-jump-peak"
-                            style={{ padding: "5px 10px", fontSize: "11px" }}
+                            style={{ padding: "5px 10px", fontSize: "12px" }}
                             onClick={handleJumpTopMoment}
                             title="Saltar al momento más épico"
                           >
@@ -9115,7 +8969,7 @@ pushRecentSearch(raw);
                                   left: "2px",
                                   background: "rgba(0, 0, 0, 0.8)",
                                   color: "#ffffff",
-                                  fontSize: "9px",
+                                  fontSize: "12px",
                                   fontWeight: 800,
                           padding: "1px 4px",
                                   borderRadius: "2px",
@@ -9208,7 +9062,7 @@ pushRecentSearch(raw);
                                   style={{
                                     left: `${secToTrackPct(seg.start)}%`,
                                     width: `${Math.max(0.2, secToTrackPct(seg.end) - secToTrackPct(seg.start))}%`,
-                                    borderLeft: sIdx > 0 ? "2px solid #38bdf8" : undefined,
+                                    borderLeft: sIdx > 0 ? "2px solid var(--accent-theme)" : undefined,
                                   }}
                                   title={`Tramo ${sIdx + 1}: ${formatSeconds(seg.start)} → ${formatSeconds(seg.end)} (arrastra para mover)`}
                                   onPointerDown={(e) => {
@@ -9495,7 +9349,7 @@ pushRecentSearch(raw);
                             >
                               ➖
                             </button>
-                            <span style={{ fontSize: "11px", fontWeight: 700, minWidth: "40px", textAlign: "center" }}>
+                            <span style={{ fontSize: "12px", fontWeight: 700, minWidth: "40px", textAlign: "center" }}>
                               {timelineZoom.toFixed(1)}x
                             </span>
                             <button
@@ -9510,7 +9364,7 @@ pushRecentSearch(raw);
                             <button
                               type="button"
                               className="tool-action-btn"
-                              style={{ padding: "3px 8px", fontSize: "11px" }}
+                              style={{ padding: "3px 8px", fontSize: "12px" }}
                               onClick={() => {
                                 const clipDur = Math.max(1, clipEnd - clipStart);
                                 const targetZoom = Math.min(250, Math.max(1, Number((timelineDuration / (clipDur * 1.4)).toFixed(1))));
@@ -9526,7 +9380,7 @@ pushRecentSearch(raw);
                               <button
                                 type="button"
                                 className="tool-action-btn"
-                                style={{ padding: "3px 8px", fontSize: "11px" }}
+                                style={{ padding: "3px 8px", fontSize: "12px" }}
                                 onClick={() => {
                                   setTimelineZoom(1);
                                   setViewCenterSec(timelineDuration / 2);
@@ -9543,7 +9397,7 @@ pushRecentSearch(raw);
                           {/* Multi-Cut Segments Chips (visible when split > 1) */}
                           {clipSegments.length > 1 && (
                             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", width: "100%", marginTop: "4px", alignItems: "center" }}>
-                              <span style={{ fontSize: "11px", color: "#38bdf8", fontWeight: 700 }}>
+                              <span style={{ fontSize: "12px", color: "var(--accent-theme)", fontWeight: 700 }}>
                                 ✂️ Tramos ({clipSegments.length}) • Total neto: {formatSeconds(totalClipDuration)}:
                               </span>
                               {clipSegments.map((seg, sIdx) => (
@@ -9553,7 +9407,7 @@ pushRecentSearch(raw);
                                     display: "inline-flex",
                                     alignItems: "center",
                                     gap: "5px",
-                                    fontSize: "11px",
+                                    fontSize: "12px",
                             padding: "2px 7px",
                                     borderRadius: "5px",
                                     background: "rgba(56, 189, 248, 0.14)",
@@ -9586,7 +9440,7 @@ pushRecentSearch(raw);
                             className="studio-mode-btn"
                             style={{
                       padding: "6px 14px",
-                              background: isPlaying && playOnlyRange ? "#a855f7" : "var(--accent-amber)",
+                              background: isPlaying && playOnlyRange ? "var(--accent-theme)" : "var(--accent-amber)",
                               color: isPlaying && playOnlyRange ? "#ffffff" : "#000000",
                               fontWeight: 800,
                               borderRadius: "6px",
@@ -9606,7 +9460,7 @@ pushRecentSearch(raw);
                           <div style={{
                             width: "100%",
                             background: "rgba(168, 85, 247, 0.15)",
-                            border: "1px solid #a855f7",
+                            border: "1px solid var(--accent-theme)",
                             borderRadius: "8px",
                     padding: "10px 14px",
                             marginBottom: "10px",
@@ -9624,7 +9478,7 @@ pushRecentSearch(raw);
                                     background: "rgba(239, 68, 68, 0.2)",
                                     border: "1px solid #ef4444",
                                     color: "#fca5a5",
-                                    fontSize: "11px",
+                                    fontSize: "12px",
                                     fontWeight: 700,
                             padding: "2px 8px",
                                     borderRadius: "4px",
@@ -9635,19 +9489,19 @@ pushRecentSearch(raw);
                                   🛑 Cancelar
                                 </button>
                               </div>
-                              <span style={{ fontFamily: "monospace", fontSize: "14px", color: "#38bdf8", fontWeight: 800 }}>
+                              <span style={{ fontFamily: "monospace", fontSize: "14px", color: "var(--accent-theme)", fontWeight: 800 }}>
                                 {alphaProgress ? `${alphaProgress.percent.toFixed(1)}%` : "0%"}
                               </span>
                             </div>
                             <div style={{ height: "8px", background: "rgba(255, 255, 255, 0.1)", borderRadius: "4px", overflow: "hidden" }}>
                               <div style={{
                                 height: "100%",
-                                background: "linear-gradient(90deg, #a855f7, #38bdf8)",
+                                background: "var(--accent-theme)",
                                 width: `${alphaProgress ? Math.max(2, alphaProgress.percent) : 2}%`,
                                 transition: "width 0.25s ease"
                               }} />
                             </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--text-muted)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "var(--text-muted)" }}>
                               <span>{alphaProgress ? `Tiempo procesado: ${formatSeconds(alphaProgress.current_seconds)} / ${formatSeconds(alphaProgress.total_seconds)}` : "Iniciando FFmpeg..."}</span>
                               <span>{alphaProgress && alphaProgress.fps > 0 ? `⚡ Velocidad: ${alphaProgress.fps.toFixed(1)} fps` : "Códec: Apple ProRes 4444 (Alfa Transparente)"}</span>
                             </div>
@@ -9677,7 +9531,7 @@ pushRecentSearch(raw);
                                     background: "rgba(239, 68, 68, 0.2)",
                                     border: "1px solid #ef4444",
                                     color: "#fca5a5",
-                                    fontSize: "11px",
+                                    fontSize: "12px",
                                     fontWeight: 700,
                             padding: "2px 8px",
                                     borderRadius: "4px",
@@ -9698,7 +9552,7 @@ pushRecentSearch(raw);
                                 style={{ width: `${proClipProgress ? Math.max(3, proClipProgress.percent) : 3}%` }}
                               />
                             </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--text-muted)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "var(--text-muted)" }}>
                               <span>{proClipProgress ? `Procesado: ${formatSeconds(proClipProgress.current_seconds)} / ${formatSeconds(proClipProgress.total_seconds)}` : "Iniciando codificador..."}</span>
                               <span>{proClipProgress && proClipProgress.fps > 0 ? `⚡ Velocidad: ${proClipProgress.fps.toFixed(1)} fps` : "Aceleración de hardware"}</span>
                             </div>
@@ -9722,7 +9576,7 @@ pushRecentSearch(raw);
                             disabled={isExportingAlpha}
                             style={{
                               background: isExportingAlpha ? "rgba(168, 85, 247, 0.35)" : aiSubsPhrases.length > 0 ? "rgba(168, 85, 247, 0.15)" : undefined,
-                              borderColor: "#a855f7",
+                              borderColor: "var(--accent-theme)",
                               color: isExportingAlpha ? "#e9d5ff" : "#d8b4fe",
                               cursor: isExportingAlpha ? "not-allowed" : "pointer",
                             }}
@@ -9743,10 +9597,10 @@ pushRecentSearch(raw);
                             onChange={(e) => setSubtitleFps(e.target.value === "auto" ? "auto" : parseInt(e.target.value) || 60)}
                             style={{
                       padding: "6px 8px",
-                              fontSize: "11px",
+                              fontSize: "12px",
                               fontWeight: 700,
                               background: "rgba(168, 85, 247, 0.15)",
-                              borderColor: "#a855f7",
+                              borderColor: "var(--accent-theme)",
                               color: "#d8b4fe",
                               cursor: isExportingAlpha ? "not-allowed" : "pointer"
                             }}
@@ -9764,7 +9618,7 @@ pushRecentSearch(raw);
                             className="tool-action-btn"
                             style={{
                               background: "rgba(168, 85, 247, 0.18)",
-                              borderColor: "#a855f7",
+                              borderColor: "var(--accent-theme)",
                               color: "#d8b4fe",
                               fontWeight: 700,
                             }}
@@ -9908,225 +9762,55 @@ pushRecentSearch(raw);
           )}
 
           {/* ========================================================================= */}
-          {/* TAB: SUBTÍTULOS ALFA (STANDALONE SRT EDITOR)                              */}
+          {/* TAB: SUBTÍTULOS ALFA (STANDALONE SRT EDITOR — PERSISTENT ACROSS TABS)    */}
           {/* ========================================================================= */}
-          {activeTab === "subtitles_studio" && (
-            <AiSubtitleModal
-              standalone
-              isOpen={true}
-              videoPath=""
-              startSeconds={0}
-              endSeconds={0}
-              showToast={showToast}
-            />
-          )}
+          {(enabledModules.subtitles_studio || standaloneAlphaExporting) &&
+            (hasOpenedSubtitlesStudio || activeTab === "subtitles_studio" || standaloneAlphaExporting) && (
+              <div style={{ display: activeTab === "subtitles_studio" ? "block" : "none" }}>
+                <Suspense fallback={null}>
+                  <AiSubtitleModal
+                    standalone
+                    isOpen={true}
+                    videoPath=""
+                    startSeconds={0}
+                    endSeconds={0}
+                    showToast={showToast}
+                    onAlphaExportStateChange={setStandaloneAlphaExporting}
+                  />
+                </Suspense>
+              </div>
+            )}
 
           {/* ========================================================================= */}
           {/* TAB: BATCH GRABBER                                                        */}
           {/* ========================================================================= */}
           {activeTab === "batch" && (
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "8px" }}>
-                <h2 style={{ fontSize: "17px", margin: 0 }}>📦 Descarga Masiva por Lotes</h2>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  {batchItems.length > 0 && (
-                    <button
-                      className="btn-thumb-save"
-                      style={{ padding: "6px 12px", fontSize: "12px" }}
-                      onClick={() => {
-                        if (batchSelected.size === batchItems.length) {
-                          setBatchSelected(new Set());
-                        } else {
-                          setBatchSelected(new Set(batchItems.map((i) => i.id)));
-                        }
-                      }}
-                    >
-                      {batchSelected.size === batchItems.length ? "Deseleccionar Todos" : "Seleccionar Todos"}
-                    </button>
-                  )}
-                  <button
-                    className="download-action-btn"
-                    style={{ padding: "6px 14px", fontSize: "12.5px" }}
-                    disabled={batchSelected.size === 0}
-                    onClick={handleBatchDownloadSelected}
-                  >
-                    Descargar Seleccionados ({batchSelected.size})
-                  </button>
-                </div>
-              </div>
-
-              <div className="batch-filter-card" style={{ padding: "10px 14px", marginBottom: "14px" }}>
-                <div className="batch-filter-row" style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-                  <input
-                    type="text"
-                    className="search-input"
-                    style={{ flex: 2, minWidth: "160px", padding: "8px" }}
-            placeholder="Canal o creador..."
-                    value={batchChannel}
-                    onChange={(e) => setBatchChannel(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleBatchSearch();
-                    }}
-                  />
-                  <select
-                    className="platform-select"
-                    style={{ flex: 1, minWidth: "100px", padding: "8px" }}
-                    value={batchPlatform}
-                    onChange={(e) => setBatchPlatform(e.target.value as any)}
-                  >
-                    <option value="twitch">Twitch</option>
-                    <option value="kick">Kick</option>
-                  </select>
-                  <select
-                    className="platform-select"
-                    style={{ flex: 1, minWidth: "100px", padding: "8px" }}
-                    value={batchType}
-                    onChange={(e) => setBatchType(e.target.value as any)}
-                  >
-                    <option value="clips">Clips</option>
-                    <option value="vods">VODs</option>
-                  </select>
-                  <select
-                    className="platform-select"
-                    style={{ flex: 1, minWidth: "120px", padding: "8px" }}
-                    value={batchTimeRange}
-                    onChange={(e) => setBatchTimeRange(e.target.value as any)}
-                  >
-                    <option value="all">Todo el tiempo</option>
-                    <option value="month">Último mes</option>
-                    <option value="week">Última semana</option>
-                    <option value="day">Últimas 24h</option>
-                  </select>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Min Vistas:</span>
-                    <input
-                      type="number"
-                      className="search-input"
-                      style={{ width: "90px", padding: "8px" }}
-                      value={batchMinViews}
-                      onChange={(e) => setBatchMinViews(parseInt(e.target.value) || 0)}
-                    />
-                  </div>
-                  <button className="search-btn" disabled={batchLoading} onClick={handleBatchSearch}>
-                    {batchLoading ? "Buscando..." : "Buscar"}
-                  </button>
-                </div>
-
-                {batchMessage && <div style={{ marginTop: "10px", fontSize: "13px", color: "var(--accent-amber)" }}>{batchMessage}</div>}
-
-                {/* Carpeta de destino para descargas por lote */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    marginTop: "10px",
-            paddingTop: "10px",
-                    borderTop: "1px solid var(--border-color)",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-                    📁 Destino del lote:
-                  </span>
-                  <input
-                    type="text"
-                    readOnly
-                    className="search-input"
-                    style={{ flex: 1, minWidth: "200px", padding: "6px 10px", fontSize: "12px", opacity: 0.9 }}
-                    value={batchOutputDir || config?.download_dir || ""}
-            placeholder="Carpeta de descargas por defecto"
-                    title={batchOutputDir || config?.download_dir || ""}
-                  />
-                  <button
-                    type="button"
-                    className="btn-thumb-save"
-                    style={{ padding: "6px 12px", fontSize: "12px" }}
-                    onClick={async () => {
-                      const picked = await invoke<string | null>("open_folder_dialog");
-                      if (picked) {
-                        setBatchOutputDir(picked);
-                        showToast("Carpeta de Lote", `Los archivos seleccionados se guardarán en: ${picked}`, "info");
-                      }
-                    }}
-                  >
-                    📂 Elegir Carpeta...
-                  </button>
-                  {batchOutputDir && (
-                    <button
-                      type="button"
-                      className="btn-thumb-save"
-                      style={{ padding: "6px 10px", fontSize: "12px" }}
-                      onClick={() => setBatchOutputDir("")}
-                      title="Volver a usar la carpeta general de descargas"
-                    >
-                      ↺ Usar Por Defecto
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Items Grid with checkboxes */}
-              <div className="media-grid">
-                {batchItems.map((item, idx) => {
-                  const isChecked = batchSelected.has(item.id);
-                  return (
-                    <div
-                      key={item.id}
-                      className={`media-card ${isChecked ? "batch-selected" : ""}`}
-                      style={{ border: isChecked ? "2px solid var(--accent-amber)" : undefined, cursor: "pointer" }}
-                      onClick={() => {
-                        setBatchSelected((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.id)) next.delete(item.id);
-                          else next.add(item.id);
-                          return next;
-                        });
-                      }}
-                    >
-                      <div className="thumbnail-container">
-                        <img
-                          src={item.thumbnail_url}
-                          alt={item.title}
-                          className="thumbnail-img"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null;
-                            e.currentTarget.src = "https://vod-secure.twitch.tv/_404/404_processing_640x360.png";
-                          }}
-                        />
-                        <span className="duration-tag">{formatSeconds(item.duration_seconds || 0)}</span>
-                        <div style={{ position: "absolute", top: "8px", left: "8px", background: "rgba(0,0,0,0.7)", padding: "4px 8px", borderRadius: "4px" }}>
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {}}
-                            style={{ width: "16px", height: "16px" }}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="batch-preview-btn"
-                          title="Ver vista previa antes de descargar"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openBatchPreview(item, idx);
-                          }}
-                        >
-                          ▶ Ver
-                        </button>
-                      </div>
-                      <div className="media-info">
-                        <div className="media-title" title={item.title}>{item.title}</div>
-                        <div className="media-meta">
-                          <span>👁️ {(item.view_count ?? 0).toLocaleString()} vistas</span>
-                          {item.created_at && <span>• 📅 {item.created_at.split("T")[0]}</span>}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <Suspense fallback={null}>
+              <BatchTab
+                batchItems={batchItems}
+                batchSelected={batchSelected}
+                setBatchSelected={setBatchSelected}
+                handleBatchDownloadSelected={handleBatchDownloadSelected}
+                batchChannel={batchChannel}
+                setBatchChannel={setBatchChannel}
+                batchPlatform={batchPlatform}
+                setBatchPlatform={setBatchPlatform}
+                batchType={batchType}
+                setBatchType={setBatchType}
+                batchTimeRange={batchTimeRange}
+                setBatchTimeRange={setBatchTimeRange}
+                batchMinViews={batchMinViews}
+                setBatchMinViews={setBatchMinViews}
+                batchLoading={batchLoading}
+                handleBatchSearch={handleBatchSearch}
+                batchMessage={batchMessage}
+                batchOutputDir={batchOutputDir}
+                setBatchOutputDir={setBatchOutputDir}
+                config={config}
+                openBatchPreview={openBatchPreview}
+                showToast={showToast}
+              />
+            </Suspense>
           )}
 
 
@@ -10513,37 +10197,41 @@ pushRecentSearch(raw);
       </Suspense>
 
       {/* Dedicated AI Subtitles (Whisper) Modal */}
-      <AiSubtitleModal
-        isOpen={isAiSubModalOpen}
-        onClose={() => setIsAiSubModalOpen(false)}
-        videoPath={clipInput || ""}
-        startSeconds={clipStart}
-        endSeconds={clipEnd}
-        currentTime={currentTimeSec}
-        videoFrameUrl={videoModalSnapshot}
-        videoFps={videoMeta?.fps || 60}
-        initialConfig={activeSubConfig}
-        initialPhrases={aiSubsPhrases}
-        onSeekVideo={(sec) => {
-          if (videoPlayerRef.current) {
-            videoPlayerRef.current.currentTime = sec;
-          }
-        }}
-        onApplySubtitles={(newAssPath, newSrtPath, newPhrases, config) => {
-          setAiSubsAssPath(newAssPath);
-          setAiSubsSrtPath(newSrtPath);
-          setAiSubsPhrases(newPhrases);
-          setActiveSubConfig(config);
-          if (newPhrases.length > 0) {
-            setSubtitleText(newPhrases[0].text);
-          }
-          if (config.preset in PRESET_STYLES) {
-            setSubtitleStyle(config.preset as any);
-          }
-          setSubtitleY(Math.round(1920 * config.positionY));
-        }}
-        showToast={showToast}
-      />
+      {isAiSubModalOpen && (
+        <Suspense fallback={null}>
+          <AiSubtitleModal
+            isOpen={isAiSubModalOpen}
+            onClose={() => setIsAiSubModalOpen(false)}
+            videoPath={clipInput || ""}
+            startSeconds={clipStart}
+            endSeconds={clipEnd}
+            currentTime={currentTimeSec}
+            videoFrameUrl={videoModalSnapshot}
+            videoFps={videoMeta?.fps || 60}
+            initialConfig={activeSubConfig}
+            initialPhrases={aiSubsPhrases}
+            onSeekVideo={(sec) => {
+              if (videoPlayerRef.current) {
+                videoPlayerRef.current.currentTime = sec;
+              }
+            }}
+            onApplySubtitles={(newAssPath, newSrtPath, newPhrases, config) => {
+              setAiSubsAssPath(newAssPath);
+              setAiSubsSrtPath(newSrtPath);
+              setAiSubsPhrases(newPhrases);
+              setActiveSubConfig(config);
+              if (newPhrases.length > 0) {
+                setSubtitleText(newPhrases[0].text);
+              }
+              if (config.preset in PRESET_STYLES) {
+                setSubtitleStyle(config.preset as any);
+              }
+              setSubtitleY(Math.round(1920 * config.positionY));
+            }}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Unified In-App Native Media Player (Modal + Theater + Draggable Mini-Player) */}
       <Suspense fallback={null}>

@@ -63,7 +63,7 @@ export function StatsModal({ isOpen, appStats, onClose }: StatsModalProps) {
               <div style={{ fontSize: "16px", fontWeight: 700, color: "var(--twitch-purple)" }}>
                 {appStats?.twitch_downloads || 0}
               </div>
-              <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Twitch VODs & Streams</div>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Twitch VODs & Streams</div>
             </div>
             <div
               style={{
@@ -78,7 +78,7 @@ export function StatsModal({ isOpen, appStats, onClose }: StatsModalProps) {
               <div style={{ fontSize: "16px", fontWeight: 700, color: "var(--kick-green)" }}>
                 {appStats?.kick_downloads || 0}
               </div>
-              <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Kick Streams & Clips</div>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Kick Streams & Clips</div>
             </div>
             <div
               style={{
@@ -93,7 +93,7 @@ export function StatsModal({ isOpen, appStats, onClose }: StatsModalProps) {
               <div style={{ fontSize: "16px", fontWeight: 700, color: "#38bdf8" }}>
                 {appStats?.web_downloads || 0}
               </div>
-              <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Web & Redes Sociales</div>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Web & Redes Sociales</div>
             </div>
           </div>
         </div>

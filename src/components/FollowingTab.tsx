@@ -250,7 +250,7 @@ export function FollowingTab({
                       {c.platform === "twitch" ? "Twitch" : "Kick"}
                     </span>
                   </div>
-                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>@{c.name}</div>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>@{c.name}</div>
                 </div>
               </div>
 
@@ -293,7 +293,7 @@ export function FollowingTab({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "4px 10px", fontSize: "11.5px", fontWeight: 600 }}
+                    style={{ padding: "4px 10px", fontSize: "12px", fontWeight: 600 }}
                     onClick={(e) => {
                       e.stopPropagation();
                       onPlayLiveChannel(c);
@@ -327,7 +327,7 @@ export function FollowingTab({
                   <button
                     type="button"
                     className="tool-action-btn"
-                    style={{ padding: "3px 8px", fontSize: "11px" }}
+                    style={{ padding: "3px 8px", fontSize: "12px" }}
                     title="Añadir este canal a Grabación 24/7 (Daemon DVR)"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -339,7 +339,7 @@ export function FollowingTab({
                 )}
                 <button
                   className="btn-cancel"
-                  style={{ padding: "2px 6px", fontSize: "11px" }}
+                  style={{ padding: "2px 6px", fontSize: "12px" }}
                   title="Dejar de seguir"
                   onClick={(e) => {
                     e.stopPropagation();

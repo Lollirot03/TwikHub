@@ -338,6 +338,7 @@ impl DaemonManager {
     }
 
     /// Spawns recording for a live stream target
+    #[allow(clippy::too_many_arguments)]
     async fn spawn_recording(
         &self,
         target: WatchTarget,
@@ -973,7 +974,7 @@ impl DaemonManager {
                             if !clean_cat.is_empty() {
                                 let cat_lower = category.to_lowercase();
                                 let allowed_cats: Vec<String> = clean_cat
-                                    .split(|c| c == ',' || c == '|')
+                                    .split([',', '|'])
                                     .map(|s| s.trim().to_lowercase())
                                     .filter(|s| !s.is_empty())
                                     .collect();
@@ -1013,7 +1014,7 @@ impl DaemonManager {
                                     let excluded = match regex::RegexBuilder::new(clean_excl).case_insensitive(true).build() {
                                         Ok(re) => re.is_match(&title),
                                         Err(_) => clean_excl
-                                            .split(|c| c == ',' || c == '|')
+                                            .split([',', '|'])
                                             .map(|s| s.trim().to_lowercase())
                                             .filter(|s| !s.is_empty())
                                             .any(|kw| title.to_lowercase().contains(&kw)),

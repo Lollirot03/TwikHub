@@ -178,7 +178,7 @@ pub struct VideoCompressionAnalysis {
 
 pub(super) fn base64_encode(data: &[u8]) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut result = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
@@ -296,13 +296,16 @@ pub struct ProFramingParams {
 #[cfg(windows)]
 pub(super) const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+type ActiveCompressJobsMap =
+    Arc<parking_lot::Mutex<std::collections::HashMap<String, (Arc<AtomicBool>, Option<u32>)>>>;
+
 pub struct FfmpegEngine {
     pub(super) binary_path: PathBuf,
     pub(super) active_subtitle_pid: Arc<parking_lot::Mutex<Option<u32>>>,
     pub(super) subtitle_cancelled: Arc<AtomicBool>,
     pub(crate) active_studio_pid: Arc<parking_lot::Mutex<Option<u32>>>,
     pub(crate) studio_cancelled: Arc<AtomicBool>,
-    pub(super) active_compress_jobs: Arc<parking_lot::Mutex<std::collections::HashMap<String, (Arc<AtomicBool>, Option<u32>)>>>,
+    pub(super) active_compress_jobs: ActiveCompressJobsMap,
     pub(super) cached_encoder: Arc<parking_lot::RwLock<Option<String>>>,
     pub(super) cached_hevc_encoder: Arc<parking_lot::RwLock<Option<String>>>,
     pub(super) cached_av1_encoder: Arc<parking_lot::RwLock<Option<String>>>,
@@ -772,6 +775,12 @@ impl FfmpegEngine {
 
 }
 
+impl Default for FfmpegEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::FfmpegEngine;
@@ -817,9 +826,11 @@ mod tests {
 
     #[test]
     fn compress_audio_args_adds_loudnorm_and_overrides_copy() {
-        let mut opts = super::CompressAdvancedOptions::default();
-        opts.audio_mode = Some("copy".to_string());
-        opts.normalize_lufs = Some(-14.0);
+        let opts = super::CompressAdvancedOptions {
+            audio_mode: Some("copy".to_string()),
+            normalize_lufs: Some(-14.0),
+            ..Default::default()
+        };
         let args = FfmpegEngine::build_compress_audio_args(&opts, 128, false);
         assert!(args.contains(&"-af".to_string()));
         assert!(args.iter().any(|a| a.contains("loudnorm=I=-14.0")));

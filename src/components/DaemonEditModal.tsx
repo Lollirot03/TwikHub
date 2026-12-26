@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { Edit3, FolderOpen, Save, X } from "lucide-react";
 import { OutputFormatOption, WatchTarget } from "../types/twikhub";
 
 interface DaemonEditModalProps {
@@ -28,11 +29,12 @@ export function DaemonEditModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="video-preview-header">
-          <div className="video-preview-title">
-            ✏️ Editar Vigilancia 24/7 — {rule.channel}
+          <div className="video-preview-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <Edit3 size={16} />
+            <span>Editar Vigilancia 24/7 — {rule.channel}</span>
           </div>
           <button className="modal-close-btn" onClick={onClose} title="Cerrar (Esc)">
-            ✕
+            <X size={16} />
           </button>
         </div>
 
@@ -77,7 +79,7 @@ export function DaemonEditModal({
 
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1.2fr", gap: "10px" }}>
             <div>
-              <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
                 Canal:
               </label>
               <input
@@ -95,7 +97,7 @@ export function DaemonEditModal({
               />
             </div>
             <div>
-              <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
                 Plataforma:
               </label>
               <select
@@ -109,7 +111,7 @@ export function DaemonEditModal({
               </select>
             </div>
             <div>
-              <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
                 Calidad:
               </label>
               <select
@@ -130,7 +132,7 @@ export function DaemonEditModal({
 
           {/* Record Mode: Live vs DVR from 0 vs Notify Only + M3U8 */}
           <div>
-            <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               🎯 Modo al Iniciar Directo:
             </label>
             <select
@@ -148,7 +150,7 @@ export function DaemonEditModal({
               <option value="dvr_from_start">⏪ Grabar desde Minuto 0 (M3U8 DVR + fallback automático a Live)</option>
               <option value="notify_only">🔔 Solo Notificar y Entregar M3U8 (sin descargar automático)</option>
             </select>
-            <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
               {rule.record_mode === "dvr_from_start"
                 ? "Intenta descargar desde el segmento 0 del VOD en curso (index-dvr.m3u8). Si el streamer desactivó VODs, graba el live normal."
                 : rule.record_mode === "notify_only"
@@ -160,7 +162,7 @@ export function DaemonEditModal({
           {/* Ad Handling (Ads) + Format */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
             <div>
-              <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
                 📺 Manejo de Anuncios (Ads):
               </label>
               <select
@@ -178,7 +180,7 @@ export function DaemonEditModal({
             </div>
 
             <div>
-              <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
                 🎬 Formato de Grabación:
               </label>
               <select
@@ -211,7 +213,7 @@ export function DaemonEditModal({
 
           {/* Game Filter */}
           <div>
-            <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               🎮 Juego / Categoría (Opcional):
             </label>
             <input
@@ -232,7 +234,7 @@ export function DaemonEditModal({
 
           {/* Title Keywords / Regex Filter */}
           <div>
-            <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               🔍 Filtro por Título / Palabras clave (Opcional):
             </label>
             <input
@@ -253,7 +255,7 @@ export function DaemonEditModal({
 
           {/* Negative Title Exclusion Filter */}
           <div>
-            <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               🚫 Excluir si el título contiene (Opcional):
             </label>
             <input
@@ -274,7 +276,7 @@ export function DaemonEditModal({
 
           {/* Discord Webhook */}
           <div>
-            <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               Webhook Discord (Alertas Live - Opcional):
             </label>
             <input
@@ -334,7 +336,7 @@ export function DaemonEditModal({
 
           {/* Output Folder */}
           <div>
-            <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "4px" }}>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               📁 Carpeta de destino (Opcional):
             </label>
             <div style={{ display: "flex", gap: "8px" }}>
@@ -365,14 +367,15 @@ export function DaemonEditModal({
                   }
                 }}
               >
-                📁 Examinar...
+                <FolderOpen size={14} style={{ marginRight: "6px", verticalAlign: "text-bottom" }} />
+                Examinar...
               </button>
             </div>
           </div>
         </div>
 
         <div className="video-preview-footer">
-          <span style={{ fontSize: "11.5px", color: "#94a3b8" }}>
+          <span style={{ fontSize: "12px", color: "#94a3b8" }}>
             Los cambios se aplicarán al radar de inmediato.
           </span>
           <div style={{ display: "flex", gap: "8px" }}>
@@ -387,10 +390,11 @@ export function DaemonEditModal({
             <button
               type="button"
               className="ai-btn-primary"
-              style={{ padding: "6px 16px", fontSize: "12px" }}
+              style={{ padding: "6px 16px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
               onClick={onSave}
             >
-              💾 Guardar Cambios
+              <Save size={14} />
+              <span>Guardar Cambios</span>
             </button>
           </div>
         </div>

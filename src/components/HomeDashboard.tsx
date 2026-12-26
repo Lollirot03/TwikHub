@@ -127,7 +127,7 @@ export function HomeDashboard({
               <div style={{ fontWeight: 600, fontSize: "13px", color: "var(--text-main)" }}>
                 Ningún canal seguido está transmitiendo en vivo en este momento
               </div>
-              <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                 Aparecerán aquí automáticamente en cuanto inicien directo en Twitch o Kick.
               </div>
             </div>
@@ -286,7 +286,7 @@ export function HomeDashboard({
                     >
                       {sc.display_name || sc.name}
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px", fontSize: "11px", color: "var(--text-muted)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px", fontSize: "12px", color: "var(--text-muted)" }}>
                       <span
                         style={{
                           width: "6px",

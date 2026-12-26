@@ -170,7 +170,7 @@ export function NativePlayerModal({
                 style={{
                   background: "rgba(239, 68, 68, 0.85)",
                   color: "#fff",
-                  fontSize: "10px",
+                  fontSize: "12px",
                   fontWeight: 800,
                   padding: "2px 6px",
                   borderRadius: "4px",
@@ -189,7 +189,7 @@ export function NativePlayerModal({
             {!isMini && sortedQualities.length > 1 && (
               <select
                 className="platform-select"
-                style={{ padding: "3px 7px", fontSize: "11.5px" }}
+                style={{ padding: "3px 7px", fontSize: "12px" }}
                 value={player.selectedQualityUrl}
                 onChange={(e) => {
                   setStreamError(null);
@@ -208,7 +208,7 @@ export function NativePlayerModal({
             {!isMini && (
               <select
                 className="platform-select"
-                style={{ padding: "3px 6px", fontSize: "11.5px" }}
+                style={{ padding: "3px 6px", fontSize: "12px" }}
                 value={speed}
                 onChange={(e) => setSpeed(parseFloat(e.target.value) || 1)}
                 title="Velocidad de reproducción"
@@ -225,7 +225,7 @@ export function NativePlayerModal({
               <button
                 type="button"
                 className={`tool-action-btn ${isTheater ? "active" : ""}`}
-                style={{ padding: "3px 8px", fontSize: "11.5px" }}
+                style={{ padding: "3px 8px", fontSize: "12px" }}
                 onClick={onToggleTheater}
                 title={isTheater ? "Tamaño normal" : "Modo Teatro (expandir dentro de TwikHub)"}
               >
@@ -236,7 +236,7 @@ export function NativePlayerModal({
             <button
               type="button"
               className="tool-action-btn"
-              style={{ padding: "3px 8px", fontSize: "11.5px" }}
+              style={{ padding: "3px 8px", fontSize: "12px" }}
               onClick={onToggleMode}
               title={isMini ? "Expandir reproductor" : "Minimizar a Mini-Reproductor arrastrable"}
             >
@@ -310,13 +310,13 @@ export function NativePlayerModal({
             <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, maxWidth: "52%" }}>
               {items.length > 1 && onNavigate && (
                 <>
-                  <span style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>
+                  <span style={{ fontSize: "12px", whiteSpace: "nowrap" }}>
                     {curIdx + 1} / {items.length}
                   </span>
                   <button
                     type="button"
                     className="ai-btn-secondary"
-                    style={{ padding: "4px 9px", fontSize: "11.5px" }}
+                    style={{ padding: "4px 9px", fontSize: "12px" }}
                     disabled={!hasPrev}
                     onClick={() => {
                       setStreamError(null);
@@ -328,7 +328,7 @@ export function NativePlayerModal({
                   <button
                     type="button"
                     className="ai-btn-secondary"
-                    style={{ padding: "4px 9px", fontSize: "11.5px" }}
+                    style={{ padding: "4px 9px", fontSize: "12px" }}
                     disabled={!hasNext}
                     onClick={() => {
                       setStreamError(null);
@@ -341,7 +341,7 @@ export function NativePlayerModal({
               )}
               <span
                 style={{
-                  fontSize: "11.5px",
+                  fontSize: "12px",
                   color: "#64748b",
                   overflow: "hidden",
                   textOverflow: "ellipsis",

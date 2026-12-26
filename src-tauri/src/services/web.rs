@@ -206,7 +206,7 @@ impl WebEngine {
                         let f_url = f["url"].as_str().unwrap_or("");
 
                         if height > 0 && vcodec != "none" && acodec != "none" && !f_url.is_empty() && ext != "mhtml" {
-                            let is_better = best_muxed_url.as_ref().map_or(true, |(bh, _)| height > *bh);
+                            let is_better = best_muxed_url.as_ref().is_none_or(|(bh, _)| height > *bh);
                             if is_better {
                                 best_muxed_url = Some((height, f_url.to_string()));
                             }
@@ -359,9 +359,7 @@ impl WebEngine {
         }
 
         if image_urls.is_empty() {
-            let detail = if !output.status.success() {
-                Self::extract_stderr_summary(&output)
-            } else if !parsed_any {
+            let detail = if !output.status.success() || !parsed_any {
                 Self::extract_stderr_summary(&output)
             } else {
                 String::new()

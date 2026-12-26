@@ -232,6 +232,7 @@ pub async fn export_subtitles_to_file(source_path: String, target_path: String) 
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn export_subtitles_alpha_clip(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -290,6 +291,7 @@ pub async fn render_subtitle_preview_frame(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn generate_ai_subtitles(
     video_path: String,
     start_seconds: f64,

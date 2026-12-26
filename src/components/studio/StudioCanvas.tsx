@@ -1538,7 +1538,7 @@ export function StudioCanvas({
               borderRadius: "6px",
               background: "rgba(239, 68, 68, 0.85)",
               color: "#fff",
-              fontSize: "11.5px",
+              fontSize: "12px",
               textAlign: "center",
               zIndex: 35,
             }}
