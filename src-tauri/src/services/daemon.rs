@@ -304,6 +304,9 @@ impl DaemonManager {
                 existing.output_format = updated.output_format;
                 existing.stable_sync = updated.stable_sync;
                 existing.record_mode = updated.record_mode;
+                existing.auto_organize_by_category = updated.auto_organize_by_category;
+                existing.auto_transcribe_srt = updated.auto_transcribe_srt;
+                existing.auto_compress_preset = updated.auto_compress_preset;
                 existing.enabled = updated.enabled;
                 if channel_changed {
                     existing.thumbnail_url = None;
