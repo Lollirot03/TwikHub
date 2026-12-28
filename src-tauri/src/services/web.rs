@@ -65,21 +65,63 @@ pub struct WebAdvancedOptions {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+use crate::platforms::tiktok::{read_protected_cookies, TempCookieFile};
+use crate::services::StorageManager;
+
 pub struct WebEngine {
     ytdlp_path: PathBuf,
     gallerydl_path: PathBuf,
     ffmpeg_path: PathBuf,
+    storage: Arc<StorageManager>,
 }
 
 impl WebEngine {
-    pub fn new(ffmpeg_path: PathBuf) -> Self {
+    pub fn new(ffmpeg_path: PathBuf, storage: Arc<StorageManager>) -> Self {
         let ytdlp = Self::find_binary("yt-dlp.exe").unwrap_or_else(|| PathBuf::from("yt-dlp.exe"));
         let gallerydl = Self::find_binary("gallery-dl.exe").unwrap_or_else(|| PathBuf::from("gallery-dl.exe"));
         Self {
             ytdlp_path: ytdlp,
             gallerydl_path: gallerydl,
             ffmpeg_path,
+            storage,
         }
+    }
+
+    fn detect_web_platform_for_url(url: &str) -> Option<&'static str> {
+        let parsed = url::Url::parse(url.trim()).ok()?;
+        let host = parsed.host_str()?.to_ascii_lowercase();
+        if host == "instagram.com" || host.ends_with(".instagram.com") {
+            Some("instagram")
+        } else if host == "facebook.com" || host.ends_with(".facebook.com") || host == "fb.watch" {
+            Some("facebook")
+        } else if host == "x.com" || host.ends_with(".x.com") || host == "twitter.com" || host.ends_with(".twitter.com") {
+            Some("x")
+        } else if host == "youtube.com" || host.ends_with(".youtube.com") || host == "youtu.be" {
+            Some("youtube")
+        } else if host == "reddit.com" || host.ends_with(".reddit.com") || host == "redd.it" {
+            Some("reddit")
+        } else if host == "tiktok.com" || host.ends_with(".tiktok.com") {
+            Some("tiktok")
+        } else {
+            None
+        }
+    }
+
+    fn attach_temp_cookies(&self, cmd: &mut Command, url: &str) -> Option<TempCookieFile> {
+        let cfg = self.storage.load_config();
+        if !cfg.use_web_account_cookies {
+            return None;
+        }
+        let plat = Self::detect_web_platform_for_url(url)?;
+        let path = if plat == "tiktok" {
+            self.storage.tiktok_cookies_path()
+        } else {
+            self.storage.web_cookies_path(plat)
+        };
+        let plain = read_protected_cookies(&path)?;
+        let guard = TempCookieFile::create(&plain).ok()?;
+        cmd.arg("--cookies").arg(guard.path());
+        Some(guard)
     }
 
     fn extract_stderr_summary(output: &std::process::Output) -> String {
@@ -187,6 +229,7 @@ impl WebEngine {
 
         // 2. Otherwise or fallback, query yt-dlp JSON dump
         let mut cmd = self.create_ytdlp_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, clean_url);
         cmd.arg("-J")
             .arg("--no-warnings")
             .arg("--no-playlist")
@@ -296,6 +339,7 @@ impl WebEngine {
             return Err(anyhow!("URL de galería no permitida"));
         }
         let mut cmd = self.create_gallerydl_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, clean);
         cmd.arg("-j")
             .arg("--no-download")
             .arg("--")
@@ -405,6 +449,7 @@ impl WebEngine {
         speed_limit_mbps: Option<f64>,
     ) -> Result<()> {
         let mut cmd = self.create_ytdlp_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, url);
         cmd.arg("--no-update");
         if !output_path.contains("%(") {
             cmd.arg("--no-playlist").arg("--playlist-items").arg("1");
@@ -551,6 +596,7 @@ impl WebEngine {
         app_handle: Option<AppHandle>,
     ) -> Result<()> {
         let mut cmd = self.create_ytdlp_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, &opts.url);
         cmd.arg("--no-update");
         if !opts.output_path.contains("%(") {
             cmd.arg("--no-playlist").arg("--playlist-items").arg("1");
@@ -648,6 +694,7 @@ impl WebEngine {
             return Err(anyhow!("URL de galería no permitida"));
         }
         let mut cmd = self.create_gallerydl_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, clean_url);
         cmd.arg("-d").arg(output_dir).arg("--").arg(clean_url);
 
         let output = cmd.output().await?;
@@ -778,6 +825,7 @@ impl WebEngine {
         };
 
         let mut cmd = self.create_ytdlp_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, trimmed);
         cmd.args([
             "--skip-download",
             "--write-subs",
@@ -818,6 +866,7 @@ impl WebEngine {
         let max_items = limit.clamp(1, 30);
 
         let mut cmd = self.create_ytdlp_cmd();
+        let _cookie_guard = self.attach_temp_cookies(&mut cmd, trimmed);
         cmd.args([
             "--flat-playlist",
             "--dump-single-json",

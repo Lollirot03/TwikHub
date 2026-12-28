@@ -140,7 +140,7 @@ pub fn run() {
         cfg.daemon_targets.clone(),
         cfg.download_dir.clone(),
     ));
-    let web = Arc::new(WebEngine::new(ffmpeg.get_path().to_path_buf()));
+    let web = Arc::new(WebEngine::new(ffmpeg.get_path().to_path_buf(), storage.clone()));
 
     let active_downloads = Arc::new(Mutex::new(HashMap::new()));
 
@@ -264,6 +264,10 @@ pub fn run() {
             commands::auth::get_tiktok_auth_status,
             commands::auth::logout_tiktok,
             commands::auth::open_tiktok_internal_login,
+            commands::auth::get_web_accounts_status,
+            commands::auth::open_web_account_login,
+            commands::auth::test_web_account_session,
+            commands::auth::logout_web_account,
             commands::platforms::get_twitch_channel,
             commands::platforms::get_live_m3u8_links,
             commands::platforms::get_twitch_qualities,

@@ -756,7 +756,7 @@ export default function App() {
   }, [localHypeMoments, maxClipsFilter]);
 
   // Ajustes SubTabs & Extended Config
-  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "modules" | "storage" | "templates" | "advanced" | "web">("general");
+  const [settingsSubTab, setSettingsSubTab] = useState<"general" | "accounts" | "modules" | "storage" | "templates" | "advanced" | "web">("general");
   const [speedLimitMbps, setSpeedLimitMbps] = useState("0");
   const [postDownloadScript, setPostDownloadScript] = useState("");
   const prevLiveMapRef = useRef<Map<string, boolean> | null>(null);
@@ -8586,6 +8586,13 @@ pushRecentSearch(raw);
                 setWebDownloading={setWebDownloading}
                 webDownloadDir={webDownloadDir}
                 config={config}
+                onToggleUseWebCookies={(useCookies) => {
+                  if (!config) return;
+                  const next = { ...config, use_web_account_cookies: useCookies };
+                  setConfig(next);
+                  configRef.current = next;
+                  invoke("save_config", { config: next }).catch(console.warn);
+                }}
                 showToast={showToast}
               />
             </Suspense>

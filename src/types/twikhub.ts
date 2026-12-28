@@ -253,6 +253,7 @@ export interface AppConfig {
   close_to_tray?: boolean;
   theme_mode?: "omni_dark" | "midnight" | "light" | "solarized" | "tonho";
   clipboard_watcher?: boolean;
+  use_web_account_cookies?: boolean;
   min_free_disk_gb?: number;
   enabled_modules?: EnabledModulesConfig;
 }

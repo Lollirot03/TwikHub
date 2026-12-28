@@ -4,12 +4,14 @@ import {
   Blocks,
   FolderOpen,
   Globe,
+  KeyRound,
   Palette,
   Rocket,
   Settings,
   Tag,
   User,
 } from "lucide-react";
+import { WebAccountsPanel } from "./WebAccountsPanel";
 import {
   AppConfig,
   EnabledModulesConfig,
@@ -20,7 +22,7 @@ import { StudioShortcutsConfig } from "../types/studio";
 import { formatOutputLabel } from "../utils/formatters";
 import { ShortcutsSettingsCard } from "./studio/ShortcutsSettingsCard";
 
-export type SettingsSubTab = "general" | "modules" | "storage" | "templates" | "advanced" | "web";
+export type SettingsSubTab = "general" | "accounts" | "modules" | "storage" | "templates" | "advanced" | "web";
 
 interface SettingsTabProps {
   config: AppConfig;
@@ -204,7 +206,9 @@ export function SettingsTab({
               setSettingsSearch(val);
               const q = val.trim().toLowerCase();
               if (!q) return;
-              if (q.includes("tema") || q.includes("bandeja") || q.includes("twitch") || q.includes("ads") || q.includes("anuncio") || q.includes("portapapeles") || q.includes("notif") || q.includes("davinci")) {
+              if (q.includes("cuenta") || q.includes("instagram") || q.includes("facebook") || q.includes("reddit") || q.includes("youtube") || q.includes("tiktok") || q.includes("twitter") || q.includes("x ")) {
+                setSettingsSubTab("accounts");
+              } else if (q.includes("tema") || q.includes("bandeja") || q.includes("twitch") || q.includes("ads") || q.includes("anuncio") || q.includes("portapapeles") || q.includes("notif") || q.includes("davinci")) {
                 setSettingsSubTab("general");
               } else if (q.includes("ruta") || q.includes("carpeta") || q.includes("almacen")) {
                 setSettingsSubTab("storage");
@@ -221,6 +225,7 @@ export function SettingsTab({
           />
           {[
             { id: "general", icon: <Settings size={15} />, label: "General & Apariencia" },
+            { id: "accounts", icon: <KeyRound size={15} />, label: "Cuentas" },
             { id: "modules", icon: <Blocks size={15} />, label: "Módulos y Funciones" },
             { id: "storage", icon: <FolderOpen size={15} />, label: "Rutas & Carpetas" },
             { id: "templates", icon: <Tag size={15} />, label: "Plantillas de Nombre" },
@@ -239,6 +244,12 @@ export function SettingsTab({
           ))}
         </aside>
         <div className="settings-content-pane">
+          {settingsSubTab === "accounts" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <WebAccountsPanel showToast={showToast} />
+            </div>
+          )}
+
           {settingsSubTab === "general" && (
             <div className="settings-grid-2col">
               {/* Cuenta de Twitch */}
