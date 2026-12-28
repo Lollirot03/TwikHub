@@ -43,6 +43,24 @@ pub async fn get_live_m3u8_links(
     let plat = platform.trim().to_lowercase();
     let clean = channel.trim().trim_start_matches('@').to_string();
 
+    if plat == "tiktok" {
+        let tt = state.tiktok.probe_live(&clean).await.map_err(|e| e.to_string())?;
+        if !tt.is_live {
+            return Err("El usuario de TikTok está offline".to_string());
+        }
+        let source_m3u8 = tt.qualities.first().map(|q| q.url.clone()).or_else(|| tt.master_m3u8.clone());
+        return Ok(LiveM3u8Links {
+            platform: "tiktok".to_string(),
+            channel: tt.username,
+            master_m3u8: tt.master_m3u8,
+            source_m3u8,
+            dvr_master_m3u8: None,
+            dvr_source_m3u8: None,
+            dvr_vod_id: None,
+            qualities: tt.qualities,
+        });
+    }
+
     if plat == "kick" {
         let ch = state.kick.get_channel(&clean).await.map_err(|e| e.to_string())?;
         if !ch.is_live {
@@ -305,9 +323,14 @@ pub async fn get_kick_video_qualities(
 #[tauri::command]
 pub async fn get_twitch_vod_chat(
     vod_id: String,
+    limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ChatMessage>, String> {
-    state.chat.fetch_twitch_vod_chat(&vod_id, 2000).await.map_err(|e| e.to_string())
+    state
+        .chat
+        .fetch_twitch_vod_chat(&vod_id, limit.unwrap_or(5000).clamp(100, 12000))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -326,12 +349,30 @@ pub async fn export_chat_srt(
 }
 
 #[tauri::command]
+pub async fn get_tiktok_channel(
+    username: String,
+    state: State<'_, AppState>,
+) -> Result<crate::platforms::TikTokLiveStatus, String> {
+    state.tiktok.probe_live(&username).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_tiktok_qualities(
+    username: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<StreamQuality>, String> {
+    let status = state.tiktok.probe_live(&username).await.map_err(|e| e.to_string())?;
+    Ok(status.qualities)
+}
+
+#[tauri::command]
 pub async fn check_saved_channels_status(
     channels: Vec<services::SavedChannel>,
     state: State<'_, AppState>,
 ) -> Result<Vec<SavedChannelLiveStatus>, String> {
     let tw = state.twitch.lock().clone();
     let kick = state.kick.clone();
+    let tiktok = state.tiktok.clone();
 
     let twitch_logins: Vec<String> = channels
         .iter()
@@ -341,6 +382,7 @@ pub async fn check_saved_channels_status(
         .collect();
 
     let semaphore = Arc::new(tokio::sync::Semaphore::new(6));
+    let tiktok_semaphore = Arc::new(tokio::sync::Semaphore::new(2));
     let total = channels.len();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -358,7 +400,7 @@ pub async fn check_saved_channels_status(
     let kick_fut = async {
         let mut kick_handles = Vec::new();
         for (idx, ch) in channels.iter().enumerate() {
-            if !ch.platform.eq_ignore_ascii_case("twitch") {
+            if ch.platform.eq_ignore_ascii_case("kick") {
                 let sem = semaphore.clone();
                 let kick_c = kick.clone();
                 let slug = ch.name.clone();
@@ -378,7 +420,30 @@ pub async fn check_saved_channels_status(
         kick_map
     };
 
-    let (twitch_map, kick_map) = tokio::join!(twitch_fut, kick_fut);
+    let tiktok_fut = async {
+        let mut tt_handles = Vec::new();
+        for (idx, ch) in channels.iter().enumerate() {
+            if ch.platform.eq_ignore_ascii_case("tiktok") {
+                let sem = tiktok_semaphore.clone();
+                let tt_c = tiktok.clone();
+                let uname = ch.name.clone();
+                tt_handles.push(tokio::spawn(async move {
+                    let _permit = sem.acquire_owned().await;
+                    let info = tt_c.probe_live(&uname).await.ok();
+                    (idx, info)
+                }));
+            }
+        }
+        let mut tt_map = std::collections::HashMap::new();
+        for handle in tt_handles {
+            if let Ok((idx, Some(info))) = handle.await {
+                tt_map.insert(idx, info);
+            }
+        }
+        tt_map
+    };
+
+    let (twitch_map, kick_map, tiktok_map) = tokio::join!(twitch_fut, kick_fut, tiktok_fut);
 
     let mut statuses = Vec::with_capacity(total);
     for (idx, ch) in channels.into_iter().enumerate() {
@@ -423,6 +488,39 @@ pub async fn check_saved_channels_status(
                     .or_else(|| info.offline_image_url.clone())
                     .unwrap_or_else(|| ch.avatar_url.clone());
                 status.last_broadcast_title = info.last_broadcast_title.clone();
+            }
+        } else if ch.platform.eq_ignore_ascii_case("tiktok") {
+            if let Some(info) = tiktok_map.get(&idx) {
+                status.is_live = info.is_live;
+                if !info.display_name.is_empty() {
+                    status.display_name = info.display_name.clone();
+                }
+                if let Some(ref av) = info.avatar_url {
+                    if !av.is_empty() {
+                        status.avatar_url = av.clone();
+                    }
+                }
+                status.title = if info.is_live {
+                    if info.title.is_empty() {
+                        format!("TikTok Live @{}", info.username)
+                    } else {
+                        info.title.clone()
+                    }
+                } else {
+                    String::new()
+                };
+                status.game_name = "TikTok Live".to_string();
+                status.viewer_count = info.viewers;
+                status.followers_count = info.followers_count;
+                status.live_thumbnail = info
+                    .thumbnail_url
+                    .clone()
+                    .or_else(|| info.avatar_url.clone())
+                    .unwrap_or_else(|| ch.avatar_url.clone());
+                status.banner_url = info
+                    .avatar_url
+                    .clone()
+                    .unwrap_or_else(|| ch.avatar_url.clone());
             }
         } else if let Some(info) = kick_map.get(&idx) {
             status.is_live = info.is_live;

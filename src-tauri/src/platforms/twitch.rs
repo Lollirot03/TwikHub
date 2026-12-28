@@ -481,7 +481,7 @@ impl TwitchClient {
             let payload = json!({ "query": format!("query {{ {} }}", fields) });
             if let Ok(resp) = self
                 .post_gql_resilient(&payload, true, |j| {
-                    j["data"].as_object().map_or(false, |d| !d.is_empty())
+                    j["data"].as_object().is_some_and(|d| !d.is_empty())
                 })
                 .await
             {
@@ -610,7 +610,7 @@ impl TwitchClient {
         let resp = self
             .post_gql_resilient(&payload, false, |j| {
                 j["data"]["user"]["videos"]["edges"].is_array()
-                    || j.get("data").and_then(|d| d.get("user")).map_or(false, |u| u.is_null())
+                    || j.get("data").and_then(|d| d.get("user")).is_some_and(|u| u.is_null())
             })
             .await?;
 
@@ -700,13 +700,13 @@ impl TwitchClient {
         let resp_opt = self
             .post_gql_resilient(&payload_persisted, false, |j| {
                 j["data"]["user"]["clips"]["edges"].is_array()
-                    || j.get("data").and_then(|d| d.get("user")).map_or(false, |u| u.is_null())
+                    || j.get("data").and_then(|d| d.get("user")).is_some_and(|u| u.is_null())
             })
             .await
             .ok()
             .filter(|j| {
                 j["data"]["user"]["clips"]["edges"].is_array()
-                    || j.get("data").and_then(|d| d.get("user")).map_or(false, |u| u.is_null())
+                    || j.get("data").and_then(|d| d.get("user")).is_some_and(|u| u.is_null())
             });
 
         // Fallback to raw GQL query if persisted query fails or hash changes
@@ -757,7 +757,7 @@ impl TwitchClient {
 
                 self.post_gql_resilient(&fallback_payload, true, |j| {
                     j["data"]["user"]["clips"]["edges"].is_array()
-                        || j.get("data").and_then(|d| d.get("user")).map_or(false, |u| u.is_null())
+                        || j.get("data").and_then(|d| d.get("user")).is_some_and(|u| u.is_null())
                 })
                 .await?
             }
@@ -844,7 +844,7 @@ impl TwitchClient {
         let resp = self
             .post_gql_resilient(&payload, false, |j| {
                 j["data"]["streamPlaybackAccessToken"]["value"].is_string()
-                    || j.get("data").and_then(|d| d.get("streamPlaybackAccessToken")).map_or(false, |t| t.is_null())
+                    || j.get("data").and_then(|d| d.get("streamPlaybackAccessToken")).is_some_and(|t| t.is_null())
             })
             .await?;
 
@@ -903,7 +903,7 @@ impl TwitchClient {
         msg.extend_from_slice(&bit_len.to_be_bytes());
 
         let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-        for chunk in msg.chunks_exact(64) {
+        for chunk in msg.as_chunks::<64>().0 {
             let mut w = [0u32; 80];
             for i in 0..16 {
                 w[i] = u32::from_be_bytes([
@@ -917,7 +917,7 @@ impl TwitchClient {
                 w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
             }
             let [mut a, mut b, mut c, mut d, mut e] = h;
-            for i in 0..80 {
+            for (i, &wi) in w.iter().enumerate() {
                 let (f, k) = match i {
                     0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
                     20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
@@ -929,7 +929,7 @@ impl TwitchClient {
                     .wrapping_add(f)
                     .wrapping_add(e)
                     .wrapping_add(k)
-                    .wrapping_add(w[i]);
+                    .wrapping_add(wi);
                 e = d;
                 d = c;
                 c = b.rotate_left(30);
@@ -1195,7 +1195,7 @@ impl TwitchClient {
         let resp_opt = self
             .post_gql_resilient(&payload, false, |j| {
                 j["data"]["clip"]["playbackAccessToken"]["value"].is_string()
-                    || j.get("data").and_then(|d| d.get("clip")).map_or(false, |c| c.is_null())
+                    || j.get("data").and_then(|d| d.get("clip")).is_some_and(|c| c.is_null())
             })
             .await
             .ok()
@@ -1227,7 +1227,7 @@ impl TwitchClient {
                 });
                 self.post_gql_resilient(&fallback_payload, true, |j| {
                     j["data"]["clip"]["playbackAccessToken"]["value"].is_string()
-                        || j.get("data").and_then(|d| d.get("clip")).map_or(false, |c| c.is_null())
+                        || j.get("data").and_then(|d| d.get("clip")).is_some_and(|c| c.is_null())
                 })
                 .await?
             }

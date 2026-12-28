@@ -61,6 +61,7 @@ pub struct AppState {
     pub account: Arc<AccountManager>,
     pub chat: Arc<ChatEngine>,
     pub daemon: Arc<DaemonManager>,
+    pub tiktok: Arc<platforms::TikTokClient>,
     pub web: Arc<WebEngine>,
     pub notifications: Arc<NotificationService>,
     pub active_downloads: Arc<Mutex<HashMap<String, ActiveDownloadHandle>>>,
@@ -124,12 +125,15 @@ pub fn run() {
     let hls = Arc::new(HlsDownloader::new(ffmpeg.clone()));
     let twitch = Arc::new(Mutex::new(TwitchClient::new(active_twitch_token)));
     let kick = Arc::new(KickClient::new());
+    let ytdlp_bin = WebEngine::find_binary("yt-dlp.exe").unwrap_or_else(|| std::path::PathBuf::from("yt-dlp.exe"));
+    let tiktok = Arc::new(platforms::TikTokClient::new(ytdlp_bin, storage.tiktok_cookies_path()));
     let account = Arc::new(AccountManager::new());
     let chat = Arc::new(ChatEngine::new());
     let notifications = Arc::new(NotificationService::new(ffmpeg.clone()));
     let daemon = Arc::new(DaemonManager::new(
         twitch.clone(),
         kick.clone(),
+        tiktok.clone(),
         hls.clone(),
         storage.clone(),
         notifications.clone(),
@@ -152,6 +156,7 @@ pub fn run() {
         account,
         chat,
         daemon,
+        tiktok,
         web,
         notifications,
         active_downloads,
@@ -256,6 +261,9 @@ pub fn run() {
             commands::auth::open_twitch_internal_login,
             commands::auth::launch_external_browser_login,
             commands::auth::logout_twitch,
+            commands::auth::get_tiktok_auth_status,
+            commands::auth::logout_tiktok,
+            commands::auth::open_tiktok_internal_login,
             commands::platforms::get_twitch_channel,
             commands::platforms::get_live_m3u8_links,
             commands::platforms::get_twitch_qualities,
@@ -272,6 +280,8 @@ pub fn run() {
             commands::platforms::get_kick_video_info,
             commands::platforms::get_kick_clip_info,
             commands::platforms::get_kick_video_qualities,
+            commands::platforms::get_tiktok_channel,
+            commands::platforms::get_tiktok_qualities,
             commands::web::proxy_media_bytes,
             commands::web::download_thumbnail,
             commands::platforms::get_twitch_vod_chat,
@@ -347,11 +357,20 @@ pub fn run() {
             commands::system::check_disk_space,
             commands::web::update_ytdlp_engine,
             commands::web::download_selected_web_images,
+            commands::web::download_web_subtitles_only,
+            commands::web::fetch_web_channel_feed,
             commands::compressor::get_video_encoder_info,
             commands::studio::verify_media_integrity,
             commands::studio::extract_audio_to_format,
             commands::studio::capture_video_frame_png,
+            commands::studio::capture_sharp_thumbnail_png,
+            commands::studio::save_base64_png_frame,
             commands::studio::detect_audio_silences,
+            commands::studio::process_audio_pro,
+            commands::studio::export_davinci_resolve_pack,
+            commands::studio::search_local_subtitles_index,
+            commands::studio::triage_library_file,
+            commands::studio::separate_audio_stems,
             commands::config::export_app_config_file,
             commands::config::import_app_config_file,
             commands::config::get_ai_api_keys,

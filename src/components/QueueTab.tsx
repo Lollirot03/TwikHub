@@ -1,6 +1,9 @@
-import { Dispatch, MutableRefObject, SetStateAction, useState } from "react";
+import { Dispatch, MutableRefObject, SetStateAction, lazy, Suspense, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Calendar, FolderOpen, HardDrive, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors } from "lucide-react";
+import { Calendar, FolderOpen, HardDrive, Inbox, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors, Search } from "lucide-react";
+const LibraryIntelligenceModal = lazy(() =>
+  import("./LibraryIntelligenceModal").then((m) => ({ default: m.LibraryIntelligenceModal }))
+);
 import {
   AppConfig,
   DownloadProgress,
@@ -38,7 +41,7 @@ interface QueueTabProps {
   speedDrafts: Record<string, string>;
   setSpeedDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   handleUpdateDownloadSpeed: (downloadId: string, speedMbps: number) => Promise<void>;
-  setPreviewModalMedia: (media: { path: string; title: string; duration?: string } | null) => void;
+  setPreviewModalMedia: (media: { path: string; title: string; duration?: string; initialTimeSeconds?: number } | null) => void;
   openRowMenuKey: string | null;
   setOpenRowMenuKey: Dispatch<SetStateAction<string | null>>;
   handleConvertLibraryVideo: (
@@ -122,6 +125,7 @@ export function QueueTab({
   const showStudio = enabledModules?.clip_studio ?? true;
   const showCompressor = enabledModules?.compressor ?? true;
   const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
+  const [libraryIntelMode, setLibraryIntelMode] = useState<"search" | "triage" | null>(null);
   return (
     <div>
       <div className="dl-status-pills" style={{ marginBottom: "12px" }}>
@@ -297,14 +301,14 @@ export function QueueTab({
                 <div style={{ fontSize: "13px", fontWeight: 700, color: "#fbbf24" }}>
                   🚑 Capturas Temporales Recuperables ({visibleOrphans.length})
                 </div>
-                <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                   Se detectaron archivos temporales de descargas o conversiones interrumpidas. Puedes rescatarlos a MP4/MOV sin volver a descargar o eliminarlos para liberar disco.
                 </div>
               </div>
               <button
                 type="button"
                 className="tool-action-btn"
-                style={{ padding: "4px 10px", fontSize: "11px" }}
+                style={{ padding: "4px 10px", fontSize: "12px" }}
                 onClick={() => setOrphanBannerDismissed(true)}
               >
                 Ocultar
@@ -330,7 +334,7 @@ export function QueueTab({
                     <div style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--text-main)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={o.path}>
                       {o.file_name}
                     </div>
-                    <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                       {(o.size_bytes / (1024 * 1024)).toFixed(1)} MB • Destino sugerido: {o.target_name}
                     </div>
                   </div>
@@ -424,7 +428,7 @@ export function QueueTab({
           if (queueViewMode === "list") {
             return (
               <div key={dl.id} className="dl-compact-row">
-                <span className={`dl-pill-platform ${dl.platform === "kick" ? "kick" : "twitch"}`} style={{ fontSize: "10px", padding: "2px 6px" }}>
+                <span className={`dl-pill-platform ${dl.platform === "kick" ? "kick" : "twitch"}`} style={{ fontSize: "12px", padding: "2px 6px" }}>
                   {dl.platform === "kick" ? "Kick" : "Twitch"}
                 </span>
                 <span className="dl-compact-title" title={dl.title || dl.id}>{dl.title || dl.id}</span>
@@ -439,7 +443,7 @@ export function QueueTab({
                       style={{ width: `${Math.max(dl.percentage, isLiveTracking && !(dl.duration_seconds || dl.total_seconds) && !dl.is_finished ? 100 : 0)}%` }}
                     />
                   </div>
-                  <span style={{ fontSize: "11px", color: "var(--accent-theme, #f5a524)", fontWeight: 700, minWidth: "85px", textAlign: "right" }}>
+                  <span style={{ fontSize: "12px", color: "var(--accent-theme, #f5a524)", fontWeight: 700, minWidth: "85px", textAlign: "right" }}>
                     {dl.percentage.toFixed(0)}% • {formatBytes(dl.downloaded_bytes)}
                   </span>
                 </div>
@@ -473,7 +477,7 @@ export function QueueTab({
                         }
                       }}
                     />
-                    <span style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>MB/s</span>
+                    <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>MB/s</span>
                     {currentLim > 0 && (
                       <button
                         type="button"
@@ -757,7 +761,7 @@ export function QueueTab({
                                   style={{
                                     color: "#38bdf8",
                                     fontWeight: 700,
-                                    fontSize: "11.5px",
+                                    fontSize: "12px",
                                     background: "rgba(56, 189, 248, 0.12)",
                                     padding: "2px 8px",
                                     borderRadius: "4px",
@@ -1071,7 +1075,7 @@ export function QueueTab({
           <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
             <select
               className="platform-select"
-              style={{ padding: "5px 8px", fontSize: "11.5px" }}
+              style={{ padding: "5px 8px", fontSize: "12px" }}
               value={libraryTargetFormat}
               onChange={(e) => setLibraryTargetFormat(e.target.value as OutputFormatOption)}
               title="Formato de destino para convertir vídeos externos o selección múltiple"
@@ -1082,7 +1086,7 @@ export function QueueTab({
               <option value="mp4">🔧 MP4 (+faststart)</option>
             </select>
             <label
-              style={{ display: "flex", alignItems: "center", gap: "5px", fontSize: "11.5px", color: "var(--text-muted)", cursor: "pointer" }}
+              style={{ display: "flex", alignItems: "center", gap: "5px", fontSize: "12px", color: "var(--text-muted)", cursor: "pointer" }}
               title="Forzar FPS constante (CFR) y resincronización total al convertir"
             >
               <input
@@ -1095,7 +1099,27 @@ export function QueueTab({
             <button
               type="button"
               className="tool-action-btn"
-              style={{ padding: "5px 10px", fontSize: "11.5px", borderColor: "rgba(245, 165, 36, 0.45)", color: "#fbbf24" }}
+              style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              onClick={() => setLibraryIntelMode("search")}
+              title="Buscar frases habladas en tus archivos .srt/.vtt y abrir el vídeo en ese segundo"
+            >
+              <Search size={13} />
+              <span>Buscar Palabra Hablada</span>
+            </button>
+            <button
+              type="button"
+              className="tool-action-btn"
+              style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              onClick={() => setLibraryIntelMode("triage")}
+              title="Clasificar clips rápidamente con teclado (1, 2, E, Supr)"
+            >
+              <Inbox size={13} />
+              <span>Inbox de Triaje</span>
+            </button>
+            <button
+              type="button"
+              className="tool-action-btn"
+              style={{ padding: "5px 10px", fontSize: "12px", borderColor: "rgba(245, 165, 36, 0.45)", color: "#fbbf24" }}
               onClick={handlePickAndConvertExternalVideos}
               title="Seleccionar uno o varios vídeos de cualquier carpeta del PC para convertir/reparar en cola en segundo plano"
             >
@@ -1104,7 +1128,7 @@ export function QueueTab({
             {config?.download_dir && (
               <button
                 className="tool-action-btn"
-                style={{ padding: "4px 10px", fontSize: "11px" }}
+                style={{ padding: "4px 10px", fontSize: "12px" }}
                 onClick={() => invoke("open_in_file_manager", { path: config.download_dir })}
                 title="Abrir carpeta de descargas en el Explorador de Windows"
               >
@@ -1229,7 +1253,7 @@ export function QueueTab({
                       ) : (
                         <div style={{ width: "100%", height: "100%", background: "linear-gradient(135deg, #181824 0%, #101016 100%)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "4px", color: "var(--text-muted)" }}>
                           <span style={{ fontSize: "24px" }}>🎬</span>
-                          <span style={{ fontSize: "11px", color: "#a1a1aa" }}>Vídeo Local</span>
+                          <span style={{ fontSize: "12px", color: "#a1a1aa" }}>Vídeo Local</span>
                         </div>
                       )}
                       <div className="media-card-overlay-btn" title="Reproducir vídeo en reproductor integrado">▶</div>
@@ -1396,7 +1420,7 @@ export function QueueTab({
                         <div style={{ fontWeight: 600, fontSize: "13px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {item.title}
                         </div>
-                        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
+                        <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
                           {(item.file_size_bytes / (1024 * 1024)).toFixed(1)} MB • {item.date} • {formatSeconds(item.duration_seconds)}
                         </div>
                       </div>
@@ -1448,6 +1472,42 @@ export function QueueTab({
           );
         })()}
       </div>
+
+      {libraryIntelMode && (
+        <Suspense fallback={null}>
+          <LibraryIntelligenceModal
+            mode={libraryIntelMode}
+            onClose={() => setLibraryIntelMode(null)}
+            folders={[
+              config?.download_dir || "",
+              config?.stream_download_dir || "",
+              config?.vod_download_dir || "",
+              config?.clip_download_dir || "",
+            ]}
+            historyItems={config?.history || []}
+            onPlayAtTime={(path, title, timeSeconds) => {
+              setPreviewModalMedia({ path, title, initialTimeSeconds: timeSeconds });
+            }}
+            onEditInStudio={(path) => {
+              setActiveTab("clip_studio");
+              loadVideoFromPath(path);
+            }}
+            onUpdateHistoryItemPath={(oldPath, newPath) => {
+              if (!config) return;
+              const nextHistory = newPath
+                ? (config.history || []).map((h) =>
+                    h.file_path === oldPath ? { ...h, file_path: newPath } : h
+                  )
+                : (config.history || []).filter((h) => h.file_path !== oldPath);
+              const nextCfg = { ...config, history: nextHistory };
+              setConfig(nextCfg);
+              configRef.current = nextCfg;
+              invoke("save_config", { config: nextCfg }).catch(console.warn);
+            }}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

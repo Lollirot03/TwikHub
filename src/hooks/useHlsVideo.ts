@@ -6,6 +6,8 @@ interface UseHlsVideoOptions {
   videoRef: RefObject<HTMLVideoElement | null>;
   url: string | null;
   isHls: boolean;
+  isLive?: boolean;
+  isDvrLive?: boolean;
   playbackRate?: number;
   onError?: (msg: string) => void;
 }
@@ -18,6 +20,8 @@ export function useHlsVideo({
   videoRef,
   url,
   isHls,
+  isLive = false,
+  isDvrLive = false,
   playbackRate = 1,
   onError,
 }: UseHlsVideoOptions) {
@@ -31,19 +35,34 @@ export function useHlsVideo({
     let hls: Hls | null = null;
     let networkRetries = 0;
     let mediaRecovered = false;
+    let jumpedToLiveEdge = false;
 
     if (isHls) {
       if (Hls.isSupported()) {
         hls = new Hls({
           loader: TauriHlsLoader as any,
           enableWorker: false,
-          lowLatencyMode: true,
+          lowLatencyMode: isLive && !isDvrLive,
+          backBufferLength: isLive ? 1800 : 90,
+          maxBufferLength: isDvrLive ? 60 : 30,
+          startPosition: isDvrLive ? -1 : -1,
         });
         hls.loadSource(url);
         hls.attachMedia(videoEl);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           videoEl.playbackRate = playbackRate;
           videoEl.play().catch(() => {});
+        });
+        hls.on(Hls.Events.LEVEL_UPDATED, () => {
+          if (!isDvrLive || jumpedToLiveEdge) return;
+          if (videoEl.seekable && videoEl.seekable.length > 0) {
+            const end = videoEl.seekable.end(videoEl.seekable.length - 1);
+            const start = videoEl.seekable.start(0);
+            if (end - start > 15 && videoEl.currentTime < end - 30) {
+              videoEl.currentTime = Math.max(start, end - 4);
+              jumpedToLiveEdge = true;
+            }
+          }
         });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (!data.fatal || !hls) return;
@@ -81,7 +100,7 @@ export function useHlsVideo({
       videoEl.removeAttribute("src");
       videoEl.load();
     };
-  }, [url, isHls]);
+  }, [url, isHls, isLive, isDvrLive]);
 
   useEffect(() => {
     if (videoRef.current) {

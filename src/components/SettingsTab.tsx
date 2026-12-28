@@ -1,6 +1,16 @@
 import { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  Blocks,
+  FolderOpen,
+  Globe,
+  Palette,
+  Rocket,
+  Settings,
+  Tag,
+  User,
+} from "lucide-react";
+import {
   AppConfig,
   EnabledModulesConfig,
   OutputFormatOption,
@@ -173,7 +183,10 @@ export function SettingsTab({
   return (
     <div style={{ maxWidth: "100%", width: "100%" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
-        <h2 style={{ fontSize: "17px", margin: 0 }}>⚙️ Ajustes & Motores</h2>
+        <h2 style={{ fontSize: "17px", margin: 0, display: "inline-flex", alignItems: "center", gap: "8px" }}>
+          <Settings size={18} />
+          <span>Ajustes & Motores</span>
+        </h2>
         <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
           Almacenamiento, plantillas, notificaciones y motores de descarga
         </span>
@@ -184,7 +197,7 @@ export function SettingsTab({
           <input
             type="text"
             className="settings-search-input"
-            placeholder="🔍 Buscar ajuste..."
+            placeholder="Buscar ajuste..."
             value={settingsSearch}
             onChange={(e) => {
               const val = e.target.value;
@@ -207,12 +220,12 @@ export function SettingsTab({
             }}
           />
           {[
-            { id: "general", icon: "⚙️", label: "General & Apariencia" },
-            { id: "modules", icon: "🧩", label: "Módulos y Funciones" },
-            { id: "storage", icon: "📁", label: "Rutas & Carpetas" },
-            { id: "templates", icon: "🏷️", label: "Plantillas de Nombre" },
-            { id: "advanced", icon: "🚀", label: "Motores & FFmpeg" },
-            { id: "web", icon: "🌐", label: "Descargas Web (yt-dlp)" },
+            { id: "general", icon: <Settings size={15} />, label: "General & Apariencia" },
+            { id: "modules", icon: <Blocks size={15} />, label: "Módulos y Funciones" },
+            { id: "storage", icon: <FolderOpen size={15} />, label: "Rutas & Carpetas" },
+            { id: "templates", icon: <Tag size={15} />, label: "Plantillas de Nombre" },
+            { id: "advanced", icon: <Rocket size={15} />, label: "Motores & FFmpeg" },
+            { id: "web", icon: <Globe size={15} />, label: "Descargas Web (yt-dlp)" },
           ].map((cat) => (
             <button
               key={cat.id}
@@ -220,7 +233,7 @@ export function SettingsTab({
               className={`settings-nav-item ${settingsSubTab === cat.id ? "active" : ""}`}
               onClick={() => setSettingsSubTab(cat.id as SettingsSubTab)}
             >
-              <span>{cat.icon}</span>
+              <span style={{ display: "inline-flex", alignItems: "center" }}>{cat.icon}</span>
               <span>{cat.label}</span>
             </button>
           ))}
@@ -252,7 +265,7 @@ export function SettingsTab({
                         <strong style={{ fontSize: "15px", color: "var(--text-main)" }}>{config.twitch_username}</strong>
                         <span style={{ fontSize: "12px", color: "var(--accent-amber)", fontWeight: 600 }}>👑 Sub / Turbo Activo</span>
                       </div>
-                      <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>Directos sin anuncios • Acceso a VODs exclusivos de suscriptores</div>
+                      <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Directos sin anuncios • Acceso a VODs exclusivos de suscriptores</div>
                     </div>
                     <button
                       type="button"
@@ -272,7 +285,10 @@ export function SettingsTab({
                 ) : (
                   <>
                     <div className="settings-card-header">
-                      <div className="settings-card-title">👤 Iniciar sesión con Twitch</div>
+                      <div className="settings-card-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                        <User size={16} />
+                        <span>Iniciar sesión con Twitch</span>
+                      </div>
                     </div>
                     <div className="settings-card-desc" style={{ marginBottom: "10px", lineHeight: "1.45" }}>
                       Vincula tu cuenta de Twitch para ver directos sin publicidad y descargar VODs exclusivos de suscriptores.
@@ -358,7 +374,10 @@ export function SettingsTab({
               {/* Apariencia & Temas de Acento */}
               <div className="settings-card">
                 <div className="settings-card-header">
-                  <div className="settings-card-title">🎨 Apariencia & Paleta de Acento</div>
+                  <div className="settings-card-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                    <Palette size={16} />
+                    <span>Apariencia & Paleta de Acento</span>
+                  </div>
                   <span className="badge-tag">TEMA</span>
                 </div>
                 <div className="settings-card-desc" style={{ marginTop: "14px" }}>
@@ -501,7 +520,7 @@ export function SettingsTab({
                         <div style={{ fontWeight: 700, fontSize: "12.5px", display: "flex", alignItems: "center", gap: "6px" }}>
                           <span>Seguir en la bandeja</span>
                         </div>
-                        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
+                        <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
                           Descargas y Daemon 24/7 continúan en segundo plano.
                         </div>
                       </button>
@@ -523,7 +542,7 @@ export function SettingsTab({
                         }}
                       >
                         <div style={{ fontWeight: 700, fontSize: "12.5px" }}>✕ Salir completamente</div>
-                        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
+                        <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
                           Detiene la aplicación al pulsar la X de la ventana.
                         </div>
                       </button>
@@ -580,7 +599,7 @@ export function SettingsTab({
                     onChange={(e) => handleUpdateGlobalSpeedLimit(e.target.value, false)}
                   />
                   <span style={{ fontSize: "13px", fontWeight: 700 }}>MB/s</span>
-                  <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     {parseFloat(speedLimitMbps) > 0
                       ? `(Equivale a aprox. ${(parseFloat(speedLimitMbps) * 8).toFixed(1)} Mbps)`
                       : "(0 = sin límite de velocidad)"}
@@ -602,7 +621,7 @@ export function SettingsTab({
                         key={preset.val}
                         type="button"
                         className={`dl-speed-preset-btn ${isSel ? "active" : ""}`}
-                        style={{ padding: "5px 10px", fontSize: "11.5px" }}
+                        style={{ padding: "5px 10px", fontSize: "12px" }}
                         onClick={() => {
                           handleUpdateGlobalSpeedLimit(preset.val, false);
                           showToast(
@@ -622,7 +641,7 @@ export function SettingsTab({
                     <button
                       type="button"
                       className="tool-action-btn"
-                      style={{ marginLeft: "auto", padding: "5px 10px", fontSize: "11.5px" }}
+                      style={{ marginLeft: "auto", padding: "5px 10px", fontSize: "12px" }}
                       onClick={() => {
                         const val = parseFloat(speedLimitMbps) || 0;
                         handleUpdateGlobalSpeedLimit(val, true);
@@ -861,12 +880,12 @@ export function SettingsTab({
                           {availableUpdate ? `v${availableUpdate.version} lista` : "v1.0.18"}
                         </span>
                       </div>
-                      <div style={{ fontSize: "11.5px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <div style={{ fontSize: "12px", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                         <span>Creado por <strong style={{ color: "var(--text-main)" }}>Lollirot03</strong></span>
                         <span>•</span>
                         <button
                           type="button"
-                          style={{ border: "none", background: "transparent", padding: 0, color: "var(--accent-theme)", cursor: "pointer", fontSize: "11.5px", fontWeight: 600 }}
+                          style={{ border: "none", background: "transparent", padding: 0, color: "var(--accent-theme)", cursor: "pointer", fontSize: "12px", fontWeight: 600 }}
                           onClick={() => openBrowserUrl("https://github.com/Lollirot03/TwikHub")}
                         >
                           github.com/Lollirot03/TwikHub ↗
@@ -1317,7 +1336,7 @@ export function SettingsTab({
                     onChange={(e) => handleUpdateGlobalSpeedLimit(e.target.value, false)}
                   />
                   <span style={{ fontSize: "13px", fontWeight: 700 }}>MB/s</span>
-                  <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     {parseFloat(speedLimitMbps) > 0
                       ? `(Equivale a aprox. ${(parseFloat(speedLimitMbps) * 8).toFixed(1)} Mbps)`
                       : "(0 = sin límite de velocidad)"}
@@ -1411,7 +1430,7 @@ export function SettingsTab({
                   <button
                     type="button"
                     className="ai-btn-primary"
-                    style={{ padding: "6px 12px", fontSize: "11.5px" }}
+                    style={{ padding: "6px 12px", fontSize: "12px" }}
                     disabled={updatingYtdlp}
                     onClick={async () => {
                       setUpdatingYtdlp(true);
@@ -1536,7 +1555,7 @@ export function SettingsTab({
                   {ytdlDownloadSubs && (
                     <div style={{ paddingLeft: "24px", display: "flex", flexDirection: "column", gap: "6px" }}>
                       <div>
-                        <label style={{ display: "block", fontSize: "11.5px", color: "var(--text-muted)", marginBottom: "3px" }}>Idiomas (ej. es, en):</label>
+                        <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "3px" }}>Idiomas (ej. es, en):</label>
                         <input
                           type="text"
                           className="search-input"

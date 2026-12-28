@@ -328,11 +328,10 @@ impl HlsDownloader {
                             }
                         }
                         "FRAME-RATE" => fps = v.parse::<f64>().unwrap_or(30.0) as u32,
-                        "VIDEO" => {
-                            if v == "chunked" {
+                        "VIDEO"
+                            if v == "chunked" => {
                                 name = format!("{} (Source)", resolution);
                             }
-                        }
                         _ => {}
                     }
                 }
@@ -1544,7 +1543,7 @@ impl HlsDownloader {
                                         }
                                     }
                                     let body_len = raw_body.len() as u64;
-                                    let size_ok = expected_len.map_or(true, |exp| exp == 0 || body_len >= exp);
+                                    let size_ok = expected_len.is_none_or(|exp| exp == 0 || body_len >= exp);
                                     let media_slice: Option<&[u8]> = if !stream_err && body_len > 0 && size_ok {
                                         match segment.byte_range {
                                             Some((_, len)) if status == reqwest::StatusCode::PARTIAL_CONTENT => {

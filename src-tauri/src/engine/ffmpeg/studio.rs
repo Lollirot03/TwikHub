@@ -515,7 +515,7 @@ impl FfmpegEngine {
                 let game_crop = format!("crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4}", game.w, game.h, game.x, game.y);
 
                 let mut pip_size_px = (1080.0 * p.pip_size.unwrap_or(0.35).clamp(0.15, 0.60)).round() as u32;
-                if pip_size_px % 2 != 0 { pip_size_px += 1; }
+                if !pip_size_px.is_multiple_of(2) { pip_size_px += 1; }
                 let pip_pos = if let (Some(px), Some(py)) = (p.pip_x, p.pip_y) {
                     let x_px = (1080.0 * px).round() as i64;
                     let y_px = (1920.0 * py).round() as i64;
@@ -549,7 +549,7 @@ impl FfmpegEngine {
 
                 let ratio = p.split_ratio.unwrap_or(0.38).clamp(0.20, 0.60);
                 let mut cam_h = (1920.0 * ratio).round() as u32;
-                if cam_h % 2 != 0 { cam_h += 1; }
+                if !cam_h.is_multiple_of(2) { cam_h += 1; }
                 let game_h = 1920 - cam_h;
 
                 let swap = p.swap_split.unwrap_or(false);
@@ -597,7 +597,7 @@ impl FfmpegEngine {
                 };
 
                 let mut fg_w = (1080.0 * p.blur_width_pct.unwrap_or(0.92).clamp(0.50, 1.0)).round() as u32;
-                if fg_w % 2 != 0 { fg_w += 1; }
+                if !fg_w.is_multiple_of(2) { fg_w += 1; }
                 let pos_y_pct = p.blur_pos_y.unwrap_or(0.25).clamp(0.02, 0.75);
                 let fg_y = (1920.0 * pos_y_pct).round() as i64;
 
@@ -651,7 +651,7 @@ impl FfmpegEngine {
         if let Some(ass_path) = &p.subtitle_ass_path {
             if !ass_path.trim().is_empty() && std::path::Path::new(ass_path).exists() {
                 let eff_ass = if let Ok(adapted) = Self::adapt_ass_for_resolution(ass_path, target_w, target_h) {
-                    if adapted != std::path::PathBuf::from(ass_path) {
+                    if adapted != *ass_path {
                         temp_ass_file = Some(adapted.clone());
                     }
                     adapted.to_string_lossy().to_string()
@@ -761,12 +761,12 @@ impl FfmpegEngine {
             match tokio::time::timeout(std::time::Duration::from_millis(250), reader.next_line()).await {
                 Ok(Ok(Some(line))) => {
                     let trimmed = line.trim();
-                    if trimmed.starts_with("fps=") {
-                        if let Ok(f) = trimmed["fps=".len()..].trim().parse::<f64>() {
+                    if let Some(fps_str) = trimmed.strip_prefix("fps=") {
+                        if let Ok(f) = fps_str.trim().parse::<f64>() {
                             cur_fps = f;
                         }
-                    } else if trimmed.starts_with("out_time_us=") {
-                        if let Ok(us) = trimmed["out_time_us=".len()..].trim().parse::<f64>() {
+                    } else if let Some(us_str) = trimmed.strip_prefix("out_time_us=") {
+                        if let Ok(us) = us_str.trim().parse::<f64>() {
                             let cur_sec = (us / 1_000_000.0).max(0.0);
                             let pct = ((cur_sec / duration) * 100.0).clamp(0.0, 99.5);
                             if pct - last_reported_pct >= 0.5 || pct >= 99.0 {

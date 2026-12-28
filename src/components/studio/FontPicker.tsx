@@ -73,7 +73,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
           {activeOpt && (
             <span
               style={{
-                fontSize: "9px",
+                fontSize: "12px",
                 padding: "1px 5px",
                 borderRadius: "4px",
                 background: "rgba(245, 165, 36, 0.16)",
@@ -84,7 +84,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
               {activeOpt.tag}
             </span>
           )}
-          <span style={{ fontSize: "10px", opacity: 0.7 }}>{open ? "▲" : "▾"}</span>
+          <span style={{ fontSize: "12px", opacity: 0.7 }}>{open ? "▲" : "▾"}</span>
         </span>
       </button>
 

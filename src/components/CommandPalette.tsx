@@ -196,11 +196,11 @@ export function CommandPalette({
                 <span style={{ fontSize: "15px" }}>{item.icon}</span>
                 <span style={{ flex: 1, fontWeight: 600 }}>{item.label}</span>
                 {item.hint && (
-                  <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{item.hint}</span>
+                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>{item.hint}</span>
                 )}
                 <span
                   style={{
-                    fontSize: "10.5px",
+                    fontSize: "12px",
                     color: "var(--text-muted)",
                     padding: "2px 6px",
                     borderRadius: "5px",

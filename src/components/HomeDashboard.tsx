@@ -12,7 +12,7 @@ interface HomeDashboardProps {
   onRefresh: () => void;
   onScrollCarousel: (direction: "left" | "right") => void;
   onGoToSaved: () => void;
-  onSelectChannel: (name: string, platform: "twitch" | "kick") => void;
+  onSelectChannel: (name: string, platform: "twitch" | "kick" | "tiktok") => void;
   onPlayLiveChannel: (channel: SavedChannelLiveStatus) => void;
 }
 
@@ -127,8 +127,8 @@ export function HomeDashboard({
               <div style={{ fontWeight: 600, fontSize: "13px", color: "var(--text-main)" }}>
                 Ningún canal seguido está transmitiendo en vivo en este momento
               </div>
-              <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
-                Aparecerán aquí automáticamente en cuanto inicien directo en Twitch o Kick.
+              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                Aparecerán aquí automáticamente en cuanto inicien directo en Twitch, Kick o TikTok.
               </div>
             </div>
           </div>
@@ -140,11 +140,11 @@ export function HomeDashboard({
                 className="home-borderless-card"
                 role="button"
                 tabIndex={0}
-                onClick={() => onSelectChannel(c.name, c.platform as "twitch" | "kick")}
+                onClick={() => onSelectChannel(c.name, c.platform as "twitch" | "kick" | "tiktok")}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    onSelectChannel(c.name, c.platform as "twitch" | "kick");
+                    onSelectChannel(c.name, c.platform as "twitch" | "kick" | "tiktok");
                   }
                 }}
               >
@@ -161,8 +161,8 @@ export function HomeDashboard({
                     <span>▶ Ver en vivo</span>
                   </div>
                   <span className="home-live-viewers-badge">
-                    <span className={`home-badge-dot ${c.platform === "kick" ? "kick" : "twitch"}`} />
-                    <span>{(c.viewer_count || 0).toLocaleString()} · {c.platform === "twitch" ? "Twitch" : "Kick"}</span>
+                    <span className={`home-badge-dot ${c.platform === "kick" ? "kick" : c.platform === "tiktok" ? "tiktok" : "twitch"}`} />
+                    <span>{(c.viewer_count || 0).toLocaleString()} · {c.platform === "twitch" ? "Twitch" : c.platform === "tiktok" ? "TikTok" : "Kick"}</span>
                   </span>
                 </div>
 
@@ -257,7 +257,7 @@ export function HomeDashboard({
                   key={`${sc.platform}-${sc.name}`}
                   type="button"
                   className={`home-saved-tile ${status?.is_live ? "is-live" : ""}`}
-                  onClick={() => onSelectChannel(sc.name, sc.platform as "twitch" | "kick")}
+                  onClick={() => onSelectChannel(sc.name, sc.platform as "twitch" | "kick" | "tiktok")}
                   title={`Abrir canal de ${sc.display_name || sc.name} (${sc.platform})`}
                 >
                   <div className="home-saved-avatar-wrap">
@@ -286,13 +286,13 @@ export function HomeDashboard({
                     >
                       {sc.display_name || sc.name}
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px", fontSize: "11px", color: "var(--text-muted)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px", fontSize: "12px", color: "var(--text-muted)" }}>
                       <span
                         style={{
                           width: "6px",
                           height: "6px",
                           borderRadius: "50%",
-                          background: sc.platform === "kick" ? "#53fc18" : "#9146ff",
+                          background: sc.platform === "kick" ? "#53fc18" : sc.platform === "tiktok" ? "#fe2c55" : "#9146ff",
                           flexShrink: 0,
                         }}
                       />

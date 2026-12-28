@@ -136,11 +136,10 @@ impl FfmpegEngine {
                 if video_start.is_none() {
                     video_start = Some(parse_start(trimmed).unwrap_or(0.0));
                 }
-            } else if trimmed.starts_with("Stream #") && trimmed.contains("Audio:") {
-                if audio_start.is_none() {
+            } else if trimmed.starts_with("Stream #") && trimmed.contains("Audio:")
+                && audio_start.is_none() {
                     audio_start = Some(parse_start(trimmed).unwrap_or(0.0));
                 }
-            }
         }
 
         (video_start, audio_start, duration_secs)
@@ -1034,6 +1033,94 @@ impl FfmpegEngine {
         Ok(output_path.to_string())
     }
 
+    /// Samples multiple frames around `timestamp_sec`, selects the sharpest (largest lossless PNG),
+    /// and optionally crops to 16:9 or 9:16.
+    pub async fn capture_sharp_thumbnail(
+        &self,
+        input_path: &str,
+        output_dir: Option<&str>,
+        timestamp_sec: f64,
+        aspect_mode: &str,
+    ) -> Result<String> {
+        let resolved = self.resolve_video_path(input_path);
+        let in_p = std::path::Path::new(&resolved);
+        let stem = in_p.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
+        let parent = output_dir
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| in_p.parent().unwrap_or_else(|| std::path::Path::new(".")).to_path_buf());
+        tokio::fs::create_dir_all(&parent).await?;
+
+        let vf_crop = match aspect_mode.trim() {
+            "16:9" => Some("crop=w='if(gt(iw/ih,16/9),ih*16/9,iw)':h='if(gt(iw/ih,16/9),ih,iw*9/16)'"),
+            "9:16" => Some("crop=w='if(gt(iw/ih,9/16),ih*9/16,iw)':h='if(gt(iw/ih,9/16),ih,iw*16/9)'"),
+            _ => None,
+        };
+
+        let offsets = [-0.8_f64, -0.4, 0.0, 0.4, 0.8];
+        let temp_dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+
+        let mut best_path: Option<std::path::PathBuf> = None;
+        let mut best_size: u64 = 0;
+        let mut temp_files = Vec::new();
+
+        for (idx, off) in offsets.iter().enumerate() {
+            let ts = (timestamp_sec + *off).max(0.0);
+            let tmp_path = temp_dir.join(format!("twikhub_sharp_{}_{}_{}.png", pid, stamp, idx));
+            temp_files.push(tmp_path.clone());
+
+            let mut cmd = self.create_command();
+            cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-ss", &format!("{:.3}", ts), "-i", &resolved]);
+            if let Some(vf) = vf_crop {
+                cmd.args(["-vf", vf]);
+            }
+            cmd.args(["-frames:v", "1", &tmp_path.to_string_lossy()]);
+
+            if let Ok(out) = cmd.output().await {
+                if out.status.success() {
+                    if let Ok(meta) = tokio::fs::metadata(&tmp_path).await {
+                        if meta.len() >= best_size {
+                            best_size = meta.len();
+                            best_path = Some(tmp_path);
+                        }
+                    }
+                }
+            }
+        }
+
+        let winner = best_path.ok_or_else(|| anyhow!("No se pudo extraer ningún fotograma nítido del vídeo"))?;
+        let aspect_tag = match aspect_mode.trim() {
+            "16:9" => "_16x9",
+            "9:16" => "_9x16",
+            _ => "",
+        };
+        let mut out_path = parent.join(format!("{}_thumb_{:.0}s{}.png", stem, timestamp_sec.max(0.0), aspect_tag));
+        let mut counter = 2usize;
+        while out_path.exists() {
+            out_path = parent.join(format!(
+                "{}_thumb_{:.0}s{}_{}.png",
+                stem,
+                timestamp_sec.max(0.0),
+                aspect_tag,
+                counter
+            ));
+            counter += 1;
+        }
+
+        tokio::fs::copy(&winner, &out_path).await?;
+        for tf in temp_files {
+            let _ = tokio::fs::remove_file(tf).await;
+        }
+
+        Ok(out_path.to_string_lossy().to_string())
+    }
+
     pub fn parse_silencedetect_output(stderr: &str) -> Vec<SilenceSegment> {
         let mut segments = Vec::new();
         let mut pending_start: Option<f64> = None;
@@ -1050,11 +1137,11 @@ impl FfmpegEngine {
                 let end_val = rest
                     .split('|')
                     .next()
-                    .and_then(|s| s.trim().split_whitespace().next())
+                    .and_then(|s| s.split_whitespace().next())
                     .and_then(|tok| tok.parse::<f64>().ok());
                 let dur_val = line
                     .find("silence_duration:")
-                    .and_then(|dpos| line[dpos + "silence_duration:".len()..].trim().split_whitespace().next())
+                    .and_then(|dpos| line[dpos + "silence_duration:".len()..].split_whitespace().next())
                     .and_then(|tok| tok.parse::<f64>().ok());
                 if let Some(end_s) = end_val {
                     let start_s = pending_start.take().unwrap_or_else(|| (end_s - dur_val.unwrap_or(0.0)).max(0.0));
@@ -1097,6 +1184,142 @@ impl FfmpegEngine {
         let output = cmd.output().await?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         Ok(Self::parse_silencedetect_output(&stderr))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn process_audio_pro(
+        &self,
+        input_path: &str,
+        output_path: &str,
+        target_lufs: Option<f64>,
+        voice_leveling: bool,
+        remove_silences: bool,
+        silence_noise_db: f64,
+        min_silence_sec: f64,
+    ) -> Result<String> {
+        let resolved = self.resolve_video_path(input_path);
+        let silences = if remove_silences {
+            self.detect_audio_silences(&resolved, silence_noise_db, min_silence_sec).await?
+        } else {
+            Vec::new()
+        };
+
+        let mut af_parts: Vec<String> = Vec::new();
+        let mut vf_parts: Vec<String> = Vec::new();
+
+        // Build silence-skip expression when silences are detected
+        let mut has_trim = false;
+        if !silences.is_empty() {
+            let mut between_exprs = Vec::new();
+            for s in silences.iter().take(120) {
+                let st = (s.start_seconds + 0.10).max(0.0);
+                let en = (s.end_seconds - 0.10).max(st);
+                if en > st + 0.25 {
+                    between_exprs.push(format!("between(t,{:.3},{:.3})", st, en));
+                }
+            }
+            if !between_exprs.is_empty() {
+                has_trim = true;
+                let keep_expr = format!("not({})", between_exprs.join("+"));
+                vf_parts.push(format!("select='{}',setpts=N/FRAME_RATE/TB", keep_expr));
+                af_parts.push(format!("aselect='{}',asetpts=N/SR/TB", keep_expr));
+            }
+        }
+
+        if voice_leveling {
+            af_parts.push("acompressor=threshold=-20dB:ratio=4:attack=5:release=80:makeup=2".to_string());
+            af_parts.push("alimiter=limit=-1.5dB".to_string());
+        }
+
+        if let Some(lufs) = target_lufs {
+            let clamped = lufs.clamp(-24.0, -9.0);
+            af_parts.push(format!("loudnorm=I={:.1}:TP=-1.5:LRA=11", clamped));
+        }
+
+        let out_ext = std::path::Path::new(output_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("mp4")
+            .to_ascii_lowercase();
+
+        let mut cmd = self.create_command();
+        cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i", &resolved]);
+
+        if has_trim {
+            cmd.args(["-vf", &vf_parts.join(",")]);
+            cmd.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]);
+        } else {
+            cmd.args(["-c:v", "copy"]);
+        }
+
+        if !af_parts.is_empty() {
+            cmd.args(["-af", &af_parts.join(",")]);
+        }
+
+        if out_ext == "mov" {
+            cmd.args(["-c:a", "pcm_s16le"]);
+        } else {
+            cmd.args(["-c:a", "aac", "-b:a", "192k"]);
+        }
+
+        cmd.arg(output_path);
+        let output = cmd.output().await?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow!("Error en Audio Pro: {}", err.trim()));
+        }
+        Ok(output_path.to_string())
+    }
+
+    pub async fn isolate_voice_ffmpeg(
+        &self,
+        input_path: &str,
+        vocals_out: &str,
+        instrumental_out: &str,
+    ) -> Result<()> {
+        let resolved = self.resolve_video_path(input_path);
+        let mut cmd_v = self.create_command();
+        cmd_v.args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            &resolved,
+            "-vn",
+            "-af",
+            "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,highpass=f=180,lowpass=f=3800",
+            "-c:a",
+            "pcm_s16le",
+            vocals_out,
+        ]);
+        let out_v = cmd_v.output().await?;
+        if !out_v.status.success() {
+            let err = String::from_utf8_lossy(&out_v.stderr);
+            return Err(anyhow!("Error aislando voz: {}", err.trim()));
+        }
+
+        let mut cmd_i = self.create_command();
+        cmd_i.args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            &resolved,
+            "-vn",
+            "-af",
+            "pan=stereo|c0=c0-c1|c1=c1-c0",
+            "-c:a",
+            "pcm_s16le",
+            instrumental_out,
+        ]);
+        let out_i = cmd_i.output().await?;
+        if !out_i.status.success() {
+            let err = String::from_utf8_lossy(&out_i.stderr);
+            return Err(anyhow!("Error aislando música/fondo: {}", err.trim()));
+        }
+        Ok(())
     }
 }
 

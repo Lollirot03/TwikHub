@@ -62,7 +62,7 @@ export function InlineLivePlayer({
         {sortedQualities.length > 0 ? (
           <select
             className="platform-select"
-            style={{ padding: "2px 6px", fontSize: "10.5px", maxWidth: "150px" }}
+            style={{ padding: "2px 6px", fontSize: "12px", maxWidth: "150px" }}
             value={effectiveUrl || ""}
             onChange={(e) => {
               setErrorMsg(null);
@@ -82,7 +82,7 @@ export function InlineLivePlayer({
           <button
             type="button"
             className="tool-action-btn"
-            style={{ padding: "2px 7px", fontSize: "10.5px" }}
+            style={{ padding: "2px 7px", fontSize: "12px" }}
             onClick={() => effectiveUrl && onMinimizeToMini(effectiveUrl)}
             title="Pasar a Mini-Reproductor flotante arrastrable"
           >
@@ -91,7 +91,7 @@ export function InlineLivePlayer({
           <button
             type="button"
             className="tool-action-btn"
-            style={{ padding: "2px 7px", fontSize: "10.5px" }}
+            style={{ padding: "2px 7px", fontSize: "12px" }}
             onClick={() => effectiveUrl && onExpandToModal(effectiveUrl)}
             title="Abrir reproductor en grande"
           >
@@ -100,7 +100,7 @@ export function InlineLivePlayer({
           <button
             type="button"
             className="btn-cancel"
-            style={{ padding: "2px 7px", fontSize: "10.5px" }}
+            style={{ padding: "2px 7px", fontSize: "12px" }}
             onClick={onClose}
             title="Cerrar reproductor incrustado"
           >

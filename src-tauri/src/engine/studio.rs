@@ -230,7 +230,7 @@ fn canvas_size_for_aspect(aspect: &str) -> (u32, u32) {
 
 fn even_dim(val: f64, min_val: u32) -> u32 {
     let mut v = (val.round() as i64).max(min_val as i64) as u32;
-    if v % 2 != 0 {
+    if !v.is_multiple_of(2) {
         v += 1;
     }
     v
@@ -318,6 +318,7 @@ fn write_alpha_mask_pgm(
 }
 
 /// Generates an anti-aliased RGBA PAM (P7) overlay for borders & drop shadow.
+#[allow(clippy::too_many_arguments)]
 fn write_frame_effect_pam(
     path: &Path,
     content_w: u32,
@@ -468,6 +469,7 @@ fn escape_drawtext(text: &str) -> String {
     FfmpegEngine::escape_drawtext_value(text)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_rounded_mask_filter(
     cmd: &mut tokio::process::Command,
     filter_parts: &mut Vec<String>,
@@ -1212,7 +1214,7 @@ impl FfmpegEngine {
         if let Some(ref ass_path) = p.subtitle_ass_path {
             if !ass_path.trim().is_empty() && Path::new(ass_path).exists() {
                 let effective_ass = if let Ok(adapted) = Self::adapt_ass_for_resolution(ass_path, cw, ch) {
-                    if adapted != PathBuf::from(ass_path) {
+                    if adapted != *ass_path {
                         temp_files.push(adapted.clone());
                     }
                     adapted.to_string_lossy().to_string()
@@ -1389,12 +1391,12 @@ impl FfmpegEngine {
             match tokio::time::timeout(std::time::Duration::from_millis(250), reader.next_line()).await {
                 Ok(Ok(Some(line))) => {
                     let trimmed = line.trim();
-                    if trimmed.starts_with("fps=") {
-                        if let Ok(f) = trimmed["fps=".len()..].trim().parse::<f64>() {
+                    if let Some(fps_str) = trimmed.strip_prefix("fps=") {
+                        if let Ok(f) = fps_str.trim().parse::<f64>() {
                             cur_fps = f;
                         }
-                    } else if trimmed.starts_with("out_time_us=") {
-                        if let Ok(us) = trimmed["out_time_us=".len()..].trim().parse::<f64>() {
+                    } else if let Some(us_str) = trimmed.strip_prefix("out_time_us=") {
+                        if let Ok(us) = us_str.trim().parse::<f64>() {
                             let cur_sec = (us / 1_000_000.0).max(0.0);
                             let pct = ((cur_sec / total_duration) * 100.0).clamp(0.0, 99.5);
                             if pct - last_reported_pct >= 0.5 || pct >= 99.0 {

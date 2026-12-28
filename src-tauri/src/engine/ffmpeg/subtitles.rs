@@ -8,6 +8,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 impl FfmpegEngine {
     /// Export subtitles on a pure transparent background (ProRes 4444 MOV with Alpha Channel)
     /// Perfect for overlaying directly in DaVinci Resolve, Premiere Pro, Final Cut, etc.
+    #[allow(clippy::too_many_arguments)]
     pub async fn export_subtitles_alpha(
         &self,
         app_handle: Option<&tauri::AppHandle>,
@@ -45,7 +46,7 @@ impl FfmpegEngine {
             if !ass_path.trim().is_empty() && std::path::Path::new(ass_path).exists() {
                 // Adapt ASS coordinates/PlayRes to target canvas resolution (e.g. 1920x1080 vs 1080x1920)
                 if let Ok(adapted) = Self::adapt_ass_for_resolution(ass_path, width, height) {
-                    if adapted != std::path::PathBuf::from(ass_path) {
+                    if adapted != *ass_path {
                         temp_ass_file = Some(adapted.clone());
                     }
                     effective_ass_path = Some(adapted.to_string_lossy().to_string());
@@ -119,12 +120,12 @@ impl FfmpegEngine {
                 break;
             }
             let trimmed = line.trim();
-            if trimmed.starts_with("fps=") {
-                if let Ok(f) = trimmed["fps=".len()..].trim().parse::<f64>() {
+            if let Some(fps_str) = trimmed.strip_prefix("fps=") {
+                if let Ok(f) = fps_str.trim().parse::<f64>() {
                     cur_fps = f;
                 }
-            } else if trimmed.starts_with("out_time_us=") {
-                if let Ok(us) = trimmed["out_time_us=".len()..].trim().parse::<f64>() {
+            } else if let Some(us_str) = trimmed.strip_prefix("out_time_us=") {
+                if let Ok(us) = us_str.trim().parse::<f64>() {
                     let cur_sec = (us / 1_000_000.0).max(0.0);
                     let pct = ((cur_sec / duration) * 100.0).clamp(0.0, 99.5);
                     if pct - last_reported_pct >= 0.5 || pct >= 99.0 {
@@ -217,7 +218,7 @@ impl FfmpegEngine {
         let mut temp_ass_file: Option<std::path::PathBuf> = None;
         let effective_ass_path = match Self::adapt_ass_for_resolution(ass_path, width, height) {
             Ok(adapted) => {
-                if adapted != std::path::PathBuf::from(ass_path) {
+                if adapted != *ass_path {
                     temp_ass_file = Some(adapted.clone());
                 }
                 adapted.to_string_lossy().to_string()

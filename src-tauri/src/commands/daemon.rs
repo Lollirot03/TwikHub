@@ -27,6 +27,7 @@ pub async fn update_daemon_target(target: WatchTarget, state: State<'_, AppState
         existing.quality = target.quality;
         existing.category_filter = target.category_filter;
         existing.title_regex = target.title_regex;
+        existing.exclude_title_regex = target.exclude_title_regex;
         existing.discord_webhook = target.discord_webhook;
         existing.output_dir = target.output_dir;
         existing.enabled = target.enabled;
@@ -35,6 +36,7 @@ pub async fn update_daemon_target(target: WatchTarget, state: State<'_, AppState
         existing.filename_template = target.filename_template;
         existing.output_format = target.output_format;
         existing.stable_sync = target.stable_sync;
+        existing.record_mode = target.record_mode;
     } else if !found {
         return Err("Regla de vigilancia no encontrada".to_string());
     }

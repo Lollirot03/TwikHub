@@ -3,6 +3,7 @@ use crate::AppState;
 use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn compress_video_file(
     app: tauri::AppHandle,
     job_id: String,
@@ -43,6 +44,7 @@ pub fn resume_compress_job(job_id: String, state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn preview_compress_sample(
     app_handle: AppHandle,
     input_path: String,

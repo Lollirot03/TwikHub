@@ -228,6 +228,12 @@ impl ChatEngine {
     }
 }
 
+impl Default for ChatEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn format_srt_time(seconds: f64) -> String {
     let secs = seconds.max(0.0);
     let h = (secs / 3600.0) as u64;
