@@ -1186,6 +1186,32 @@ impl FfmpegEngine {
         Ok(Self::parse_silencedetect_output(&stderr))
     }
 
+    pub fn resolve_non_overwriting_output(input_path: &str, desired_output_path: &str) -> String {
+        let in_p = std::path::Path::new(input_path);
+        let out_p = std::path::Path::new(desired_output_path);
+        let same_path = in_p == out_p
+            || matches!(
+                (std::fs::canonicalize(in_p), std::fs::canonicalize(out_p)),
+                (Ok(a), Ok(b)) if a == b
+            );
+        if same_path && !out_p.exists() {
+            let parent = out_p.parent().unwrap_or_else(|| std::path::Path::new("."));
+            let stem = out_p.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let ext = out_p.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let candidate = if ext.is_empty() {
+                parent.join(format!("{}_2", stem))
+            } else {
+                parent.join(format!("{}_2.{}", stem, ext))
+            };
+            return crate::services::FileNameGenerator::resolve_unique_path(&candidate)
+                .to_string_lossy()
+                .to_string();
+        }
+        crate::services::FileNameGenerator::resolve_unique_path(out_p)
+            .to_string_lossy()
+            .to_string()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn process_audio_pro(
         &self,
@@ -1198,6 +1224,7 @@ impl FfmpegEngine {
         min_silence_sec: f64,
     ) -> Result<String> {
         let resolved = self.resolve_video_path(input_path);
+        let safe_output_path = Self::resolve_non_overwriting_output(&resolved, output_path);
         let silences = if remove_silences {
             self.detect_audio_silences(&resolved, silence_noise_db, min_silence_sec).await?
         } else {
@@ -1236,14 +1263,14 @@ impl FfmpegEngine {
             af_parts.push(format!("loudnorm=I={:.1}:TP=-1.5:LRA=11", clamped));
         }
 
-        let out_ext = std::path::Path::new(output_path)
+        let out_ext = std::path::Path::new(&safe_output_path)
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or("mp4")
             .to_ascii_lowercase();
 
         let mut cmd = self.create_command();
-        cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i", &resolved]);
+        cmd.args(["-n", "-hide_banner", "-loglevel", "error", "-i", &resolved]);
 
         if has_trim {
             cmd.args(["-vf", &vf_parts.join(",")]);
@@ -1262,13 +1289,13 @@ impl FfmpegEngine {
             cmd.args(["-c:a", "aac", "-b:a", "192k"]);
         }
 
-        cmd.arg(output_path);
+        cmd.arg(&safe_output_path);
         let output = cmd.output().await?;
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
             return Err(anyhow!("Error en Audio Pro: {}", err.trim()));
         }
-        Ok(output_path.to_string())
+        Ok(safe_output_path)
     }
 
     pub async fn isolate_voice_ffmpeg(
@@ -1276,11 +1303,17 @@ impl FfmpegEngine {
         input_path: &str,
         vocals_out: &str,
         instrumental_out: &str,
-    ) -> Result<()> {
+    ) -> Result<(String, String)> {
         let resolved = self.resolve_video_path(input_path);
+        let safe_vocals = Self::resolve_non_overwriting_output(&resolved, vocals_out);
+        let mut safe_inst = Self::resolve_non_overwriting_output(&resolved, instrumental_out);
+        if safe_inst == safe_vocals {
+            safe_inst = Self::resolve_non_overwriting_output(&safe_vocals, instrumental_out);
+        }
+
         let mut cmd_v = self.create_command();
         cmd_v.args([
-            "-y",
+            "-n",
             "-hide_banner",
             "-loglevel",
             "error",
@@ -1291,7 +1324,7 @@ impl FfmpegEngine {
             "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,highpass=f=180,lowpass=f=3800",
             "-c:a",
             "pcm_s16le",
-            vocals_out,
+            &safe_vocals,
         ]);
         let out_v = cmd_v.output().await?;
         if !out_v.status.success() {
@@ -1301,7 +1334,7 @@ impl FfmpegEngine {
 
         let mut cmd_i = self.create_command();
         cmd_i.args([
-            "-y",
+            "-n",
             "-hide_banner",
             "-loglevel",
             "error",
@@ -1312,14 +1345,57 @@ impl FfmpegEngine {
             "pan=stereo|c0=c0-c1|c1=c1-c0",
             "-c:a",
             "pcm_s16le",
-            instrumental_out,
+            &safe_inst,
         ]);
         let out_i = cmd_i.output().await?;
         if !out_i.status.success() {
             let err = String::from_utf8_lossy(&out_i.stderr);
             return Err(anyhow!("Error aislando música/fondo: {}", err.trim()));
         }
-        Ok(())
+        Ok((safe_vocals, safe_inst))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_non_overwriting_output_avoids_existing_and_input_collisions() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_remux_unique_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let input = dir.join("clip.mp4");
+        std::fs::write(&input, b"original-input").unwrap();
+
+        let existing_out = dir.join("clip_audio_pro.mp4");
+        std::fs::write(&existing_out, b"existing-output").unwrap();
+
+        // 1. Salida existente -> resolve_unique_path crea " (1)" y el original queda intacto
+        let unique_out = FfmpegEngine::resolve_non_overwriting_output(
+            &input.to_string_lossy(),
+            &existing_out.to_string_lossy(),
+        );
+        assert_ne!(unique_out, existing_out.to_string_lossy());
+        assert!(unique_out.ends_with("clip_audio_pro (1).mp4"));
+        assert_eq!(std::fs::read(&existing_out).unwrap(), b"existing-output");
+
+        // 2. Salida igual a la entrada -> no toca la entrada y devuelve ruta única
+        let same_as_input = FfmpegEngine::resolve_non_overwriting_output(
+            &input.to_string_lossy(),
+            &input.to_string_lossy(),
+        );
+        assert_ne!(same_as_input, input.to_string_lossy());
+        assert!(same_as_input.ends_with("clip (1).mp4"));
+        assert_eq!(std::fs::read(&input).unwrap(), b"original-input");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -928,11 +928,44 @@ pub async fn search_local_subtitles_index(
     Ok(hits)
 }
 
-#[tauri::command]
-pub async fn triage_library_file(
+const ALLOWED_TRIAGE_MEDIA_EXTS: &[&str] = &[
+    "mp4", "mkv", "mov", "ts", "webm", "m4a", "wav", "mp3", "srt", "ass", "vtt",
+];
+
+fn validate_triage_target(src: &std::path::Path, history: &[crate::services::HistoryItem]) -> Result<(), String> {
+    let src_canon = std::fs::canonicalize(src).ok();
+    let in_history = history.iter().any(|item| {
+        let hp = std::path::Path::new(item.file_path.trim());
+        if hp == src {
+            return true;
+        }
+        if let (Some(sc), Ok(hc)) = (&src_canon, std::fs::canonicalize(hp)) {
+            return sc == &hc;
+        }
+        false
+    });
+    if in_history {
+        return Ok(());
+    }
+    let ext_allowed = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            let lower = e.to_ascii_lowercase();
+            ALLOWED_TRIAGE_MEDIA_EXTS.contains(&lower.as_str())
+        })
+        .unwrap_or(false);
+    if ext_allowed {
+        return Ok(());
+    }
+    Err("Ruta rechazada: el archivo no está en el historial ni tiene una extensión multimedia permitida.".to_string())
+}
+
+pub async fn triage_library_file_inner(
     file_path: String,
     action: String,
     subfolder_name: Option<String>,
+    history: &[crate::services::HistoryItem],
 ) -> Result<Option<String>, String> {
     let trimmed = file_path.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
@@ -942,6 +975,7 @@ pub async fn triage_library_file(
     if src.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !src.is_file() {
         return Err("El archivo no existe o la ruta no es válida.".to_string());
     }
+    validate_triage_target(src, history)?;
 
     if action == "delete" {
         tokio::fs::remove_file(src)
@@ -985,6 +1019,17 @@ pub async fn triage_library_file(
     }
 
     Err("Acción de triaje desconocida.".to_string())
+}
+
+#[tauri::command]
+pub async fn triage_library_file(
+    file_path: String,
+    action: String,
+    subfolder_name: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let cfg = state.storage.load_config();
+    triage_library_file_inner(file_path, action, subfolder_name, &cfg.history).await
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1060,7 +1105,7 @@ pub async fn separate_audio_stems(
     // Instant zero-dependency FFmpeg center-vocal / side-music separation fallback
     let vocals_out = out_dir.join(format!("{}_voz_aislada.wav", stem));
     let inst_out = out_dir.join(format!("{}_instrumental.wav", stem));
-    state
+    let (actual_vocals, actual_inst) = state
         .ffmpeg
         .isolate_voice_ffmpeg(
             trimmed,
@@ -1072,7 +1117,74 @@ pub async fn separate_audio_stems(
 
     Ok(AudioSeparationResult {
         engine: "FFmpeg Vocal Isolation (Centro/Lateral)".to_string(),
-        vocals_path: vocals_out.to_string_lossy().to_string(),
-        instrumental_path: Some(inst_out.to_string_lossy().to_string()),
+        vocals_path: actual_vocals,
+        instrumental_path: Some(actual_inst),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::HistoryItem;
+
+    #[tokio::test]
+    async fn triage_rejects_disallowed_paths_and_allows_valid_history_entry() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_triage_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let bad_ext_file = dir.join("notes.txt");
+        std::fs::write(&bad_ext_file, b"hello").unwrap();
+
+        let valid_history_file = dir.join("clip_ok.mp4");
+        std::fs::write(&valid_history_file, b"video").unwrap();
+
+        let history = vec![HistoryItem {
+            id: "h1".to_string(),
+            title: "Clip".to_string(),
+            file_path: valid_history_file.to_string_lossy().to_string(),
+            date: "2026-12-28".to_string(),
+            duration_seconds: 10,
+            file_size_bytes: 5,
+        }];
+
+        // 1. Ruta fuera de la lista (y fuera del historial) -> error
+        let outside_res = triage_library_file_inner(
+            dir.join("non_existent_outside.exe").to_string_lossy().to_string(),
+            "delete".to_string(),
+            None,
+            &history,
+        )
+        .await;
+        assert!(outside_res.is_err());
+
+        // 2. Ruta existente con extensión no permitida y fuera del historial -> error
+        let bad_ext_res = triage_library_file_inner(
+            bad_ext_file.to_string_lossy().to_string(),
+            "delete".to_string(),
+            None,
+            &history,
+        )
+        .await;
+        assert!(bad_ext_res.is_err());
+        assert!(bad_ext_file.exists());
+
+        // 3. Ruta válida en historial -> se elimina
+        let ok_res = triage_library_file_inner(
+            valid_history_file.to_string_lossy().to_string(),
+            "delete".to_string(),
+            None,
+            &history,
+        )
+        .await;
+        assert!(ok_res.is_ok());
+        assert!(!valid_history_file.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

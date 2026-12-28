@@ -362,6 +362,33 @@ impl StorageManager {
         Ok(())
     }
 
+    fn upsert_history_in_db(&self, items: &[HistoryItem]) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let mut conn = rusqlite::Connection::open(&self.db_path)?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO history (position, id, title, file_path, date, duration_seconds, file_size_bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for (idx, item) in items.iter().enumerate() {
+                stmt.execute(rusqlite::params![
+                    -(items.len() as i64) + (idx as i64),
+                    item.id,
+                    item.title,
+                    item.file_path,
+                    item.date,
+                    item.duration_seconds as i64,
+                    item.file_size_bytes as i64,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     fn write_atomic(path: &PathBuf, data: &str) -> Result<()> {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
@@ -416,11 +443,10 @@ impl StorageManager {
 
     pub fn save_config(&self, config: &AppConfig) -> Result<()> {
         let _guard = self.config_lock.lock();
-        let skip_empty_wipe = self.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst)
-            && config.history.is_empty();
-        if !skip_empty_wipe {
+        if self.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst) {
+            self.upsert_history_in_db(&config.history)?;
+        } else {
             self.replace_history_in_db(&config.history)?;
-            self.history_db_load_failed.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         let mut disk_cfg = config.clone();
         disk_cfg.history.clear();
@@ -435,11 +461,10 @@ impl StorageManager {
         let _guard = self.config_lock.lock();
         let mut cfg = self.load_config_unlocked();
         f(&mut cfg);
-        let skip_empty_wipe = self.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst)
-            && cfg.history.is_empty();
-        if !skip_empty_wipe {
+        if self.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst) {
+            self.upsert_history_in_db(&cfg.history)?;
+        } else {
             self.replace_history_in_db(&cfg.history)?;
-            self.history_db_load_failed.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         let mut disk_cfg = cfg.clone();
         disk_cfg.history.clear();
@@ -586,6 +611,67 @@ mod tests {
         let recovered = mgr.load_config();
         assert_eq!(recovered.history.len(), 1);
         assert_eq!(recovered.history[0].id, "hist_1");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exclusive_db_lock_upserts_new_items_without_wiping_50_rows_and_allows_normal_delete() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_storage_lock_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let mgr = StorageManager::with_dir(dir.clone());
+        let mut cfg = mgr.load_config();
+        for i in 1..=50 {
+            cfg.history.push(HistoryItem {
+                id: format!("hist_{}", i),
+                title: format!("Stream {}", i),
+                file_path: format!("D:\\Videos\\stream_{}.mp4", i),
+                date: "2026-12-28".to_string(),
+                duration_seconds: 100,
+                file_size_bytes: 2048,
+            });
+        }
+        mgr.save_config(&cfg).unwrap();
+
+        // Acquire real exclusive SQLite lock so load_history_from_db fails
+        let lock_conn = rusqlite::Connection::open(&mgr.db_path).unwrap();
+        lock_conn.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+
+        let mut degraded = mgr.load_config();
+        assert!(degraded.history.is_empty());
+        assert!(mgr.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst));
+
+        // Add 1 new item while flag is true, then release lock and save
+        degraded.history.push(HistoryItem {
+            id: "hist_51".to_string(),
+            title: "Stream 51".to_string(),
+            file_path: "D:\\Videos\\stream_51.mp4".to_string(),
+            date: "2026-12-28".to_string(),
+            duration_seconds: 120,
+            file_size_bytes: 4096,
+        });
+        drop(lock_conn);
+
+        mgr.save_config(&degraded).unwrap();
+        // Flag stays true until a successful load clears it
+        assert!(mgr.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst));
+
+        // a) & c) Reload clears flag and preserves all 51 rows
+        let mut reloaded = mgr.load_config();
+        assert!(!mgr.history_db_load_failed.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(reloaded.history.len(), 51);
+        assert!(reloaded.history.iter().any(|h| h.id == "hist_51"));
+
+        // b) Normal flow (flag == false): deleting 2 items leaves 49
+        reloaded.history.retain(|h| h.id != "hist_1" && h.id != "hist_51");
+        mgr.save_config(&reloaded).unwrap();
+        let after_delete = mgr.load_config();
+        assert_eq!(after_delete.history.len(), 49);
 
         let _ = fs::remove_dir_all(&dir);
     }

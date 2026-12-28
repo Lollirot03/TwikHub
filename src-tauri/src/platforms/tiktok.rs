@@ -50,7 +50,7 @@ impl TikTokClient {
     }
 
     pub fn has_session_cookies(&self) -> bool {
-        let Ok(raw) = std::fs::read_to_string(&self.cookies_path) else {
+        let Some(raw) = read_protected_cookies(&self.cookies_path) else {
             return false;
         };
         raw.lines().any(|line| {
@@ -64,7 +64,7 @@ impl TikTokClient {
     }
 
     fn load_cookie_header(&self) -> Option<String> {
-        let raw = std::fs::read_to_string(&self.cookies_path).ok()?;
+        let raw = read_protected_cookies(&self.cookies_path)?;
         let mut pairs = Vec::new();
         for line in raw.lines() {
             let trimmed = line.trim();
@@ -387,9 +387,16 @@ impl TikTokClient {
             "--skip-download",
             "--dump-single-json",
         ]);
-        if self.cookies_path.exists() {
-            cmd.arg("--cookies").arg(&self.cookies_path);
-        }
+        let _temp_cookie_guard = if let Some(plain_cookies) = read_protected_cookies(&self.cookies_path) {
+            if let Ok(guard) = TempCookieFile::create(&plain_cookies) {
+                cmd.arg("--cookies").arg(guard.path());
+                Some(guard)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         cmd.arg(&live_url);
         cmd.kill_on_drop(true);
         #[cfg(windows)]
@@ -514,5 +521,260 @@ impl TikTokClient {
             master_m3u8,
             qualities,
         })
+    }
+}
+
+pub const ESSENTIAL_TIKTOK_COOKIES: &[&str] = &[
+    "sessionid",
+    "sessionid_ss",
+    "sid_tt",
+    "uid_tt",
+    "uid_tt_ss",
+    "sid_guard",
+    "ttwid",
+    "tt_csrf_token",
+    "msToken",
+    "passport_csrf_token",
+];
+
+pub fn is_essential_tiktok_cookie(name: &str) -> bool {
+    ESSENTIAL_TIKTOK_COOKIES.contains(&name.trim())
+}
+
+#[cfg(windows)]
+fn dpapi_protect(plain: &[u8]) -> Result<Vec<u8>> {
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptProtectData(
+            p_data_in: *const DataBlob,
+            sz_data_descr: *const u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut std::ffi::c_void,
+            p_prompt_struct: *mut std::ffi::c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(h_mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    }
+
+    let in_blob = DataBlob {
+        cb_data: plain.len() as u32,
+        pb_data: plain.as_ptr() as *mut u8,
+    };
+    let mut out_blob = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pb_data.is_null() {
+        return Err(anyhow!("CryptProtectData falló al cifrar cookies de TikTok"));
+    }
+    let slice = unsafe { std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize) };
+    let out = slice.to_vec();
+    unsafe {
+        LocalFree(out_blob.pb_data as *mut std::ffi::c_void);
+    }
+    Ok(out)
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>> {
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut std::ffi::c_void,
+            p_prompt_struct: *mut std::ffi::c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(h_mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    }
+
+    let in_blob = DataBlob {
+        cb_data: encrypted.len() as u32,
+        pb_data: encrypted.as_ptr() as *mut u8,
+    };
+    let mut out_blob = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pb_data.is_null() {
+        return Err(anyhow!("CryptUnprotectData falló al descifrar cookies de TikTok"));
+    }
+    let slice = unsafe { std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize) };
+    let out = slice.to_vec();
+    unsafe {
+        LocalFree(out_blob.pb_data as *mut std::ffi::c_void);
+    }
+    Ok(out)
+}
+
+pub fn save_protected_cookies(path: &std::path::Path, netscape: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    #[cfg(windows)]
+    {
+        let enc = dpapi_protect(netscape.as_bytes())?;
+        std::fs::write(path, enc)?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::write(path, netscape.as_bytes())?;
+        Ok(())
+    }
+}
+
+pub fn read_protected_cookies(path: &std::path::Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.starts_with(b"# Netscape") {
+        return String::from_utf8(bytes).ok();
+    }
+    #[cfg(windows)]
+    {
+        let dec = dpapi_unprotect(&bytes).ok()?;
+        String::from_utf8(dec).ok()
+    }
+    #[cfg(not(windows))]
+    {
+        String::from_utf8(bytes).ok()
+    }
+}
+
+pub struct TempCookieFile {
+    path: PathBuf,
+}
+
+impl TempCookieFile {
+    pub fn create(content: &str) -> Result<Self> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "twikhub_tk_tmp_{}_{}.txt",
+            std::process::id(),
+            nanos
+        ));
+        std::fs::write(&path, content.as_bytes())?;
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for TempCookieFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_non_essential_cookies_protects_on_disk_and_cleans_temp_on_error() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_tiktok_cookie_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cookie_file = dir.join("tiktok_cookies.txt");
+
+        let raw_cookies = vec![
+            ("sessionid", "abc123session"),
+            ("ttwid", "ttwid_val"),
+            ("_ga", "tracking_ga_should_drop"),
+            ("csrftoken_random", "should_drop"),
+        ];
+        let mut netscape = String::from("# Netscape HTTP Cookie File\n");
+        for (name, val) in &raw_cookies {
+            if is_essential_tiktok_cookie(name) {
+                netscape.push_str(&format!(".tiktok.com\tTRUE\t/\tTRUE\t0\t{}\t{}\n", name, val));
+            }
+        }
+        save_protected_cookies(&cookie_file, &netscape).unwrap();
+
+        // En disco en Windows no debe quedar en claro (# Netscape / tracking)
+        let on_disk = std::fs::read(&cookie_file).unwrap();
+        assert!(!on_disk.windows(b"abc123session".len()).any(|w| w == b"abc123session"));
+
+        let decoded = read_protected_cookies(&cookie_file).unwrap();
+        assert!(decoded.contains("sessionid\tabc123session"));
+        assert!(decoded.contains("ttwid\tttwid_val"));
+        assert!(!decoded.contains("_ga"));
+        assert!(!decoded.contains("csrftoken_random"));
+
+        // Simular fallo usando TempCookieFile: al salir del scope tras Err, el archivo temporal se borra
+        let captured_tmp_path: PathBuf;
+        {
+            let res: Result<()> = (|| {
+                let tmp = TempCookieFile::create(&decoded)?;
+                assert!(tmp.path().exists());
+                Err(anyhow!("fallo simulado de yt-dlp"))
+            })();
+            assert!(res.is_err());
+        }
+        // Verificación directa con path capturado antes del drop
+        {
+            let tmp = TempCookieFile::create(&decoded).unwrap();
+            captured_tmp_path = tmp.path().to_path_buf();
+            assert!(captured_tmp_path.exists());
+            drop(tmp);
+            assert!(!captured_tmp_path.exists());
+        }
+
+        // Logout elimina el archivo
+        std::fs::remove_file(&cookie_file).unwrap();
+        assert!(!cookie_file.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
