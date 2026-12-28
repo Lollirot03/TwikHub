@@ -10,6 +10,79 @@ use crate::engine::{DynamicRateLimiter, HlsDownloadOptions, HlsDownloader, Strea
 use crate::platforms::{KickClient, TikTokClient, TwitchClient};
 use crate::services::{FileNameGenerator, NotificationCategory, NotificationService, StorageManager, WindowsNotificationRequest};
 
+static WHISPER_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+async fn run_with_whisper_slot<F, Fut, T>(
+    sem: &tokio::sync::Semaphore,
+    label: &str,
+    timeout_dur: Duration,
+    task: F,
+) -> std::result::Result<T, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = std::result::Result<T, String>>,
+{
+    let _permit = match sem.try_acquire() {
+        Ok(permit) => permit,
+        Err(_) => {
+            eprintln!("[Daemon] Whisper en espera de turno para: {}", label);
+            sem.acquire()
+                .await
+                .map_err(|_| "Semáforo de Whisper cerrado".to_string())?
+        }
+    };
+
+    match tokio::time::timeout(timeout_dur, task()).await {
+        Ok(res) => res,
+        Err(_) => {
+            eprintln!(
+                "[Daemon] Whisper expiró tras {}s para: {}",
+                timeout_dur.as_secs(),
+                label
+            );
+            Err(format!("Timeout de Whisper ({}s)", timeout_dur.as_secs()))
+        }
+    }
+}
+
+pub fn organize_recording_by_category(path: &str, category: &str) -> String {
+    let trimmed_cat = category.trim();
+    if trimmed_cat.is_empty() {
+        return path.to_string();
+    }
+    let safe_cat: String = trimmed_cat
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let cat_dir_name = safe_cat.trim();
+    if cat_dir_name.is_empty() {
+        return path.to_string();
+    }
+    let src_p = std::path::Path::new(path);
+    let Some(parent) = src_p.parent() else {
+        return path.to_string();
+    };
+    let Some(fname) = src_p.file_name() else {
+        return path.to_string();
+    };
+    let dest_dir = parent.join(cat_dir_name);
+    if std::fs::create_dir_all(&dest_dir).is_err() {
+        return path.to_string();
+    }
+    let dest_p = FileNameGenerator::resolve_unique_path(&dest_dir.join(fname));
+    if std::fs::rename(src_p, &dest_p).is_ok() {
+        dest_p.to_string_lossy().to_string()
+    } else {
+        path.to_string()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WatchTarget {
     pub id: String,
@@ -641,11 +714,23 @@ impl DaemonManager {
                     item.last_status = Some("⚠️ Grabación interrumpida • Esperando nuevo directo".to_string());
                 }
             } else {
+                // Move by category FIRST so post-script, notification, Discord, Whisper, and Compressor all receive final_output_path
+                let final_output_path = if auto_org_cat && !category_c.trim().is_empty() {
+                    organize_recording_by_category(&output_path, &category_c)
+                } else {
+                    output_path.clone()
+                };
+                let final_filename = std::path::Path::new(&final_output_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| filename_c.clone());
+
                 if let Some(ref script) = cfg.post_download_script {
                     if !script.trim().is_empty() {
                         crate::run_post_download_script(
                             script,
-                            &output_path,
+                            &final_output_path,
                             Some(&title_c),
                             Some(&channel_name),
                             Some("stream"),
@@ -658,8 +743,8 @@ impl DaemonManager {
                         WindowsNotificationRequest {
                             category: NotificationCategory::Daemon,
                             title: format!("✅ Grabación Daemon finalizada: {}", channel_name),
-                            body: if title_c.is_empty() { filename_c.clone() } else { title_c.clone() },
-                            subtext: Some(format!("Guardado: {}", filename_c)),
+                            body: if title_c.is_empty() { final_filename.clone() } else { title_c.clone() },
+                            subtext: Some(format!("Guardado: {}", final_filename)),
                             icon_url: avatar_c.clone(),
                             hero_url: thumb_c.clone(),
                             force: false,
@@ -684,62 +769,50 @@ impl DaemonManager {
                 }
 
                 if let Some(ref wh) = webhook_finish {
-                    let desc = format!("✅ Grabación de **{}** finalizada.\nArchivo: `{}`", channel_name, output_path);
+                    let desc = format!("✅ Grabación de **{}** finalizada.\nArchivo: `{}`", channel_name, final_output_path);
                     Self::send_discord_notification(wh, "Grabación Finalizada con Éxito", &desc, 0x22c55e).await;
-                }
-
-                // Chained post-processing rules for unattended 24/7 Radar
-                let mut final_output_path = output_path.clone();
-                if auto_org_cat && !category_c.trim().is_empty() {
-                    let safe_cat: String = category_c
-                        .trim()
-                        .chars()
-                        .map(|c| if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
-                        .collect();
-                    let cat_dir_name = safe_cat.trim();
-                    if !cat_dir_name.is_empty() {
-                        let src_p = std::path::Path::new(&final_output_path);
-                        if let Some(parent) = src_p.parent() {
-                            let dest_dir = parent.join(cat_dir_name);
-                            if tokio::fs::create_dir_all(&dest_dir).await.is_ok() {
-                                if let Some(fname) = src_p.file_name() {
-                                    let dest_p = FileNameGenerator::resolve_unique_path(&dest_dir.join(fname));
-                                    if tokio::fs::rename(src_p, &dest_p).await.is_ok() {
-                                        final_output_path = dest_p.to_string_lossy().to_string();
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
 
                 if auto_srt {
                     let video_for_srt = final_output_path.clone();
                     tokio::spawn(async move {
-                        let py_bin = crate::commands::downloads::find_python_binary().await;
-                        if let Some(script_path) = crate::commands::downloads::find_script_path("whisper_transcribe.py") {
-                            let vp = std::path::Path::new(&video_for_srt);
-                            let stem = vp.file_stem().and_then(|s| s.to_str()).unwrap_or("stream");
-                            let parent = vp.parent().unwrap_or_else(|| std::path::Path::new("."));
-                            let out_json = parent.join(format!("{}_auto_subs.json", stem));
-                            let out_ass = parent.join(format!("{}_auto_subs.ass", stem));
-                            let mut cmd = tokio::process::Command::new(&py_bin);
-                            #[cfg(windows)]
-                            cmd.creation_flags(0x08000000);
-                            let script_str = script_path.to_string_lossy().to_string();
-                            cmd.args([
-                                script_str.as_str(),
-                                "--video",
-                                &video_for_srt,
-                                "--output-json",
-                                &out_json.to_string_lossy(),
-                                "--output-ass",
-                                &out_ass.to_string_lossy(),
-                                "--model",
-                                "base",
-                            ]);
-                            let _ = cmd.output().await;
-                        }
+                        let _ = run_with_whisper_slot(
+                            &WHISPER_SEMAPHORE,
+                            &video_for_srt,
+                            Duration::from_secs(4 * 3600),
+                            || async {
+                                let py_bin = crate::commands::downloads::find_python_binary().await;
+                                let Some(script_path) = crate::commands::downloads::find_script_path("whisper_transcribe.py") else {
+                                    return Err("Script whisper_transcribe.py no encontrado".to_string());
+                                };
+                                let vp = std::path::Path::new(&video_for_srt);
+                                let stem = vp.file_stem().and_then(|s| s.to_str()).unwrap_or("stream");
+                                let parent = vp.parent().unwrap_or_else(|| std::path::Path::new("."));
+                                let out_json = parent.join(format!("{}_auto_subs.json", stem));
+                                let out_ass = parent.join(format!("{}_auto_subs.ass", stem));
+                                let mut cmd = tokio::process::Command::new(&py_bin);
+                                cmd.kill_on_drop(true);
+                                #[cfg(windows)]
+                                cmd.creation_flags(0x08000000);
+                                let script_str = script_path.to_string_lossy().to_string();
+                                cmd.args([
+                                    script_str.as_str(),
+                                    "--video",
+                                    &video_for_srt,
+                                    "--output-json",
+                                    &out_json.to_string_lossy(),
+                                    "--output-ass",
+                                    &out_ass.to_string_lossy(),
+                                    "--model",
+                                    "base",
+                                ]);
+                                cmd.output()
+                                    .await
+                                    .map(|_| ())
+                                    .map_err(|e| format!("Error ejecutando Whisper: {}", e))
+                            },
+                        )
+                        .await;
                     });
                 }
 
@@ -749,7 +822,7 @@ impl DaemonManager {
                             "daemon-auto-compress",
                             DaemonAutoCompressEvent {
                                 file_path: final_output_path,
-                                title: if title_c.is_empty() { filename_c.clone() } else { title_c.clone() },
+                                title: if title_c.is_empty() { final_filename } else { title_c.clone() },
                                 preset: auto_comp_preset,
                             },
                         );
@@ -1441,5 +1514,80 @@ impl DaemonManager {
                 tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrd};
+
+    #[tokio::test]
+    async fn whisper_semaphore_limits_concurrency_to_one_and_enforces_timeout() {
+        let sem = Arc::new(tokio::sync::Semaphore::new(1));
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+
+        let mut handles = Vec::new();
+        for idx in 0..3 {
+            let sem_c = sem.clone();
+            let active_c = active.clone();
+            let max_c = max_active.clone();
+            handles.push(tokio::spawn(async move {
+                run_with_whisper_slot(&sem_c, &format!("job_{}", idx), Duration::from_secs(2), || async {
+                    let cur = active_c.fetch_add(1, AtomicOrd::SeqCst) + 1;
+                    max_c.fetch_max(cur, AtomicOrd::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(35)).await;
+                    active_c.fetch_sub(1, AtomicOrd::SeqCst);
+                    Ok(())
+                })
+                .await
+            }));
+        }
+
+        for h in handles {
+            assert!(h.await.unwrap().is_ok());
+        }
+        assert_eq!(max_active.load(AtomicOrd::SeqCst), 1);
+
+        let timeout_res = run_with_whisper_slot(&sem, "slow_job", Duration::from_millis(25), || async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(())
+        })
+        .await;
+        assert!(timeout_res.is_err());
+    }
+
+    #[test]
+    fn organize_recording_by_category_handles_sanitization_collision_and_rename_failure() {
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_daemon_org_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let f1 = dir.join("stream.mp4");
+        std::fs::write(&f1, b"first").unwrap();
+        let moved1 = organize_recording_by_category(&f1.to_string_lossy(), "Just Chatting: IRL/24h");
+        let expected_dir = dir.join("Just Chatting_ IRL_24h");
+        assert!(moved1.starts_with(&expected_dir.to_string_lossy().to_string()));
+        assert!(std::path::Path::new(&moved1).exists());
+
+        let f2 = dir.join("stream.mp4");
+        std::fs::write(&f2, b"second").unwrap();
+        let moved2 = organize_recording_by_category(&f2.to_string_lossy(), "Just Chatting: IRL/24h");
+        assert_ne!(moved1, moved2);
+        assert!(moved2.ends_with("stream (1).mp4"));
+        assert!(std::path::Path::new(&moved1).exists());
+        assert!(std::path::Path::new(&moved2).exists());
+
+        let missing = dir.join("missing_file.mp4");
+        let missing_str = missing.to_string_lossy().to_string();
+        assert_eq!(organize_recording_by_category(&missing_str, "IRL"), missing_str);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

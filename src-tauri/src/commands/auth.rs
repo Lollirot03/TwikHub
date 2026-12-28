@@ -399,6 +399,9 @@ pub async fn open_tiktok_internal_login(app_handle: AppHandle) -> Result<(), Str
                 let mut seen = std::collections::HashSet::new();
                 let mut netscape = String::from("# Netscape HTTP Cookie File\n");
                 for c in all_cookies {
+                    if !crate::platforms::tiktok::is_essential_tiktok_cookie(c.name()) {
+                        continue;
+                    }
                     let domain = c.domain().unwrap_or(".tiktok.com");
                     let normalized_domain = if domain.starts_with('.') {
                         domain.to_string()
@@ -430,7 +433,7 @@ pub async fn open_tiktok_internal_login(app_handle: AppHandle) -> Result<(), Str
                 }
                 let state = app_poll.state::<AppState>();
                 let cookies_path = state.storage.tiktok_cookies_path();
-                if std::fs::write(&cookies_path, netscape).is_ok() {
+                if crate::platforms::tiktok::save_protected_cookies(&cookies_path, &netscape).is_ok() {
                     let _ = app_poll.emit("tiktok-login-success", true);
                     let _ = w.close();
                     break;

@@ -50,11 +50,13 @@ export function LibraryIntelligenceModal({
 
   const [triageIdx, setTriageIdx] = useState<number>(0);
   const [triageBusy, setTriageBusy] = useState<boolean>(false);
+  const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
 
   useEffect(() => {
     if (mode) {
       setActiveMode(mode);
       setTriageIdx(0);
+      setConfirmDeletePath(null);
     }
   }, [mode]);
 
@@ -86,7 +88,12 @@ export function LibraryIntelligenceModal({
   const handleTriageAction = useCallback(
     async (action: "move" | "delete", subfolderName?: string) => {
       if (!currentTriageItem || triageBusy) return;
+      if (action === "delete" && confirmDeletePath !== currentTriageItem.file_path) {
+        setConfirmDeletePath(currentTriageItem.file_path);
+        return;
+      }
       const oldPath = currentTriageItem.file_path;
+      setConfirmDeletePath(null);
       setTriageBusy(true);
       try {
         const newPath = await invoke<string | null>("triage_library_file", {
@@ -107,7 +114,7 @@ export function LibraryIntelligenceModal({
         setTriageBusy(false);
       }
     },
-    [currentTriageItem, triageBusy, onUpdateHistoryItemPath, showToast, triageList.length]
+    [currentTriageItem, triageBusy, confirmDeletePath, onUpdateHistoryItemPath, showToast, triageList.length]
   );
 
   useEffect(() => {
@@ -132,9 +139,11 @@ export function LibraryIntelligenceModal({
         handleTriageAction("delete");
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
+        setConfirmDeletePath(null);
         setTriageIdx((p) => Math.min(triageList.length - 1, p + 1));
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
+        setConfirmDeletePath(null);
         setTriageIdx((p) => Math.max(0, p - 1));
       }
     };
@@ -335,9 +344,58 @@ export function LibraryIntelligenceModal({
                       style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
                     >
                       <Trash2 size={14} />
-                      <span>[Supr] Eliminar</span>
+                      <span>
+                        {confirmDeletePath === currentTriageItem.file_path
+                          ? "[Supr] Confirmar borrado"
+                          : "[Supr] Eliminar"}
+                      </span>
                     </button>
                   </div>
+
+                  {confirmDeletePath === currentTriageItem.file_path && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        background: "rgba(239, 68, 68, 0.14)",
+                        border: "1px solid rgba(239, 68, 68, 0.45)",
+                        fontSize: "12.5px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span>
+                        ¿Eliminar permanentemente{" "}
+                        <strong>
+                          {currentTriageItem.file_path.split(/[\\/]/).pop() || currentTriageItem.title}
+                        </strong>
+                        ?
+                      </span>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          type="button"
+                          className="download-action-btn danger"
+                          disabled={triageBusy}
+                          style={{ padding: "4px 10px", fontSize: "12px" }}
+                          onClick={() => handleTriageAction("delete")}
+                        >
+                          Confirmar eliminación
+                        </button>
+                        <button
+                          type="button"
+                          className="tool-action-btn"
+                          disabled={triageBusy}
+                          style={{ padding: "4px 10px", fontSize: "12px" }}
+                          onClick={() => setConfirmDeletePath(null)}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>
