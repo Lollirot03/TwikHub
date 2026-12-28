@@ -1,6 +1,9 @@
-import { Dispatch, MutableRefObject, SetStateAction, useState } from "react";
+import { Dispatch, MutableRefObject, SetStateAction, lazy, Suspense, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Calendar, FolderOpen, HardDrive, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors } from "lucide-react";
+import { Calendar, FolderOpen, HardDrive, Inbox, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors, Search } from "lucide-react";
+const LibraryIntelligenceModal = lazy(() =>
+  import("./LibraryIntelligenceModal").then((m) => ({ default: m.LibraryIntelligenceModal }))
+);
 import {
   AppConfig,
   DownloadProgress,
@@ -38,7 +41,7 @@ interface QueueTabProps {
   speedDrafts: Record<string, string>;
   setSpeedDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   handleUpdateDownloadSpeed: (downloadId: string, speedMbps: number) => Promise<void>;
-  setPreviewModalMedia: (media: { path: string; title: string; duration?: string } | null) => void;
+  setPreviewModalMedia: (media: { path: string; title: string; duration?: string; initialTimeSeconds?: number } | null) => void;
   openRowMenuKey: string | null;
   setOpenRowMenuKey: Dispatch<SetStateAction<string | null>>;
   handleConvertLibraryVideo: (
@@ -122,6 +125,7 @@ export function QueueTab({
   const showStudio = enabledModules?.clip_studio ?? true;
   const showCompressor = enabledModules?.compressor ?? true;
   const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
+  const [libraryIntelMode, setLibraryIntelMode] = useState<"search" | "triage" | null>(null);
   return (
     <div>
       <div className="dl-status-pills" style={{ marginBottom: "12px" }}>
@@ -1095,6 +1099,26 @@ export function QueueTab({
             <button
               type="button"
               className="tool-action-btn"
+              style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              onClick={() => setLibraryIntelMode("search")}
+              title="Buscar frases habladas en tus archivos .srt/.vtt y abrir el vídeo en ese segundo"
+            >
+              <Search size={13} />
+              <span>Buscar Palabra Hablada</span>
+            </button>
+            <button
+              type="button"
+              className="tool-action-btn"
+              style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              onClick={() => setLibraryIntelMode("triage")}
+              title="Clasificar clips rápidamente con teclado (1, 2, E, Supr)"
+            >
+              <Inbox size={13} />
+              <span>Inbox de Triaje</span>
+            </button>
+            <button
+              type="button"
+              className="tool-action-btn"
               style={{ padding: "5px 10px", fontSize: "12px", borderColor: "rgba(245, 165, 36, 0.45)", color: "#fbbf24" }}
               onClick={handlePickAndConvertExternalVideos}
               title="Seleccionar uno o varios vídeos de cualquier carpeta del PC para convertir/reparar en cola en segundo plano"
@@ -1448,6 +1472,42 @@ export function QueueTab({
           );
         })()}
       </div>
+
+      {libraryIntelMode && (
+        <Suspense fallback={null}>
+          <LibraryIntelligenceModal
+            mode={libraryIntelMode}
+            onClose={() => setLibraryIntelMode(null)}
+            folders={[
+              config?.download_dir || "",
+              config?.stream_download_dir || "",
+              config?.vod_download_dir || "",
+              config?.clip_download_dir || "",
+            ]}
+            historyItems={config?.history || []}
+            onPlayAtTime={(path, title, timeSeconds) => {
+              setPreviewModalMedia({ path, title, initialTimeSeconds: timeSeconds });
+            }}
+            onEditInStudio={(path) => {
+              setActiveTab("clip_studio");
+              loadVideoFromPath(path);
+            }}
+            onUpdateHistoryItemPath={(oldPath, newPath) => {
+              if (!config) return;
+              const nextHistory = newPath
+                ? (config.history || []).map((h) =>
+                    h.file_path === oldPath ? { ...h, file_path: newPath } : h
+                  )
+                : (config.history || []).filter((h) => h.file_path !== oldPath);
+              const nextCfg = { ...config, history: nextHistory };
+              setConfig(nextCfg);
+              configRef.current = nextCfg;
+              invoke("save_config", { config: nextCfg }).catch(console.warn);
+            }}
+            showToast={showToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

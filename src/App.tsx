@@ -81,6 +81,9 @@ const NativePlayerModal = lazy(() =>
 const StatsModal = lazy(() =>
   import("./components/StatsModal").then((m) => ({ default: m.StatsModal }))
 );
+const StudioProToolsBar = lazy(() =>
+  import("./components/StudioProToolsBar").then((m) => ({ default: m.StudioProToolsBar }))
+);
 const WebDownloaderTab = lazy(() =>
   import("./components/WebDownloaderTab").then((m) => ({ default: m.WebDownloaderTab }))
 );
@@ -153,7 +156,7 @@ export default function App() {
     "discover" | "saved" | "batch" | "daemon" | "web_downloader" | "clip_studio" | "subtitles_studio" | "compressor" | "library" | "queue" | "settings"
   >("discover");
   const [channelSubTab, setChannelSubTab] = useState<"live" | "vods" | "clips">("live");
-  const [platform, setPlatform] = useState<"twitch" | "kick" | "web">("twitch");
+  const [platform, setPlatform] = useState<"twitch" | "kick" | "tiktok" | "web">("twitch");
   const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -490,7 +493,7 @@ export default function App() {
 
   // Following / Saved Channels Filter Bar (matching image 4)
   const [followingSearch, setFollowingSearch] = useState("");
-  const [followingPlatform, setFollowingPlatform] = useState<"all" | "twitch" | "kick">("all");
+  const [followingPlatform, setFollowingPlatform] = useState<"all" | "twitch" | "kick" | "tiktok">("all");
   const [followingStatus, setFollowingStatus] = useState<"all" | "live" | "offline">("all");
   const [followingSort, setFollowingSort] = useState<"live_first" | "az" | "followers">("live_first");
   const [savedStatusList, setSavedStatusList] = useState<SavedChannelLiveStatus[]>([]);
@@ -499,7 +502,7 @@ export default function App() {
   // 24/7 Daemon Watch Rules
   const [daemonTargets, setDaemonTargets] = useState<WatchTarget[]>([]);
   const [newRuleChannel, setNewRuleChannel] = useState("");
-  const [newRulePlatform, setNewRulePlatform] = useState<"twitch" | "kick">("twitch");
+  const [newRulePlatform, setNewRulePlatform] = useState<"twitch" | "kick" | "tiktok">("twitch");
   const [newRuleQuality, setNewRuleQuality] = useState("source");
   const [newRuleGame, setNewRuleGame] = useState("");
   const [newRuleTitleFilter, setNewRuleTitleFilter] = useState("");
@@ -515,6 +518,7 @@ export default function App() {
   const [daemonChecking, setDaemonChecking] = useState(false);
   const [daemonAdvancedOpen, setDaemonAdvancedOpen] = useState(false);
   const [editingDaemonRule, setEditingDaemonRule] = useState<WatchTarget | null>(null);
+  const [tiktokConnected, setTiktokConnected] = useState(false);
   const [detectedM3u8History, setDetectedM3u8History] = useState<LiveM3u8DetectedEvent[]>(() => {
     try {
       const raw = localStorage.getItem("twikhub_detected_m3u8_v1");
@@ -1821,6 +1825,7 @@ path: dir,
     try {
       let quals: StreamQuality[] = [];
       let isHls = false;
+      let resolvedDvrUrl: string | null = null;
       const plat = entry.platform || "twitch";
 
       if (plat === "twitch") {
@@ -1855,11 +1860,37 @@ path: dir,
           });
           isHls = true;
         } else {
-          quals = await invoke<StreamQuality[]>("get_twitch_qualities", {
-            login: entry.rawItem?.login || entry.rawItem?.name || entry.id,
-          });
+          const channelLogin = entry.rawItem?.login || entry.rawItem?.name || entry.id;
+          const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
+            platform: "twitch",
+            channel: channelLogin,
+          }).catch(() => null);
+          if (liveLinks) {
+            quals = liveLinks.qualities || [];
+            resolvedDvrUrl = liveLinks.dvr_source_m3u8 || liveLinks.dvr_master_m3u8 || null;
+          }
+          if (quals.length === 0) {
+            quals = await invoke<StreamQuality[]>("get_twitch_qualities", {
+              login: channelLogin,
+            });
+          }
           isHls = true;
         }
+      } else if (plat === "tiktok") {
+        const ttUser = entry.rawItem?.login || entry.rawItem?.name || entry.id;
+        const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
+          platform: "tiktok",
+          channel: ttUser,
+        }).catch(() => null);
+        if (liveLinks) {
+          quals = liveLinks.qualities || [];
+        }
+        if (quals.length === 0) {
+          quals = await invoke<StreamQuality[]>("get_tiktok_qualities", {
+            username: ttUser,
+          }).catch(() => []);
+        }
+        isHls = Boolean(quals[0]?.url?.includes(".m3u8"));
       } else {
         if (entry.kind === "clip") {
           const clipUrl = entry.rawItem?.clip_url || entry.rawItem?.video_url || entry.rawItem?.source_m3u8 || "";
@@ -1899,14 +1930,38 @@ path: dir,
           }
           isHls = true;
         } else {
-          quals = await invoke<StreamQuality[]>("get_kick_qualities", {
-            slug: entry.rawItem?.login || entry.rawItem?.name || entry.id,
-          });
+          const channelSlug = entry.rawItem?.login || entry.rawItem?.name || entry.id;
+          const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
+            platform: "kick",
+            channel: channelSlug,
+          }).catch(() => null);
+          if (liveLinks) {
+            quals = liveLinks.qualities || [];
+            resolvedDvrUrl = liveLinks.dvr_source_m3u8 || liveLinks.dvr_master_m3u8 || null;
+          }
+          if (quals.length === 0) {
+            quals = await invoke<StreamQuality[]>("get_kick_qualities", {
+              slug: channelSlug,
+            });
+          }
           isHls = true;
         }
       }
 
       if (reqId !== nativePlayerReqIdRef.current) return;
+
+      if (resolvedDvrUrl) {
+        quals = [
+          {
+            name: "⏪ DVR Completo (Desde inicio)",
+            resolution: "Original",
+            fps: 60,
+            bandwidth: 999_999_999,
+            url: resolvedDvrUrl,
+          },
+          ...quals.filter((q) => q.url !== resolvedDvrUrl),
+        ];
+      }
 
       if (quals.length === 0 || !quals[0]?.url) {
         setNativePlayer((prev) =>
@@ -1921,8 +1976,10 @@ path: dir,
         return;
       }
 
-      const sortedQuals = sortQualitiesDesc(quals);
-      const bestUrl = pickBestQualityUrl(sortedQuals);
+      const sortedQuals = resolvedDvrUrl
+        ? [quals[0], ...sortQualitiesDesc(quals.slice(1))]
+        : sortQualitiesDesc(quals);
+      const bestUrl = resolvedDvrUrl || pickBestQualityUrl(sortedQuals);
 
       setNativePlayer((prev) =>
 prev
@@ -1934,6 +1991,7 @@ prev
               isHls,
               qualities: sortedQuals,
               selectedQualityUrl: bestUrl,
+              dvrUrl: resolvedDvrUrl,
             }
           : null
       );
@@ -1951,18 +2009,23 @@ prev
     }
   };
 
-  const setPreviewModalMedia = (m: { path: string; title: string; duration?: string } | null) => {
+  const setPreviewModalMedia = (m: { path: string; title: string; duration?: string; initialTimeSeconds?: number } | null) => {
     if (!m) {
       setNativePlayer(null);
       return;
     }
-    openNativePlayer({
-      kind: "local",
-      id: m.path,
-      title: m.title,
-      subtitle: m.duration ? `Duración: ${m.duration}` : undefined,
-      localPath: m.path,
-    });
+    openNativePlayer(
+      {
+        kind: "local",
+        id: m.path,
+        title: m.title,
+        subtitle: m.duration ? `Duración: ${m.duration}` : undefined,
+        localPath: m.path,
+      },
+      undefined,
+      undefined,
+      m.initialTimeSeconds ? { initialTimeSeconds: m.initialTimeSeconds } : undefined
+    );
   };
   const [librarySort, setLibrarySort] = useState<"date_desc" | "date_asc" | "size_desc" | "title_asc">("date_desc");
   const [librarySearch, setLibrarySearch] = useState("");
@@ -2648,6 +2711,7 @@ prev
     invoke<string>("check_ffmpeg").then(setFfmpegPath).catch(console.error);
     invoke<string>("get_video_encoder_info").then(setGpuEncoderName).catch(() => setGpuEncoderName("libx264 (CPU)"));
     invoke<WatchTarget[]>("get_daemon_targets").then(setDaemonTargets).catch(console.warn);
+    invoke<boolean>("get_tiktok_auth_status").then(setTiktokConnected).catch(console.warn);
 
     const unlistenProgress = listen<DownloadProgress>("download-progress", (event) => {
       const payload = event.payload;
@@ -2817,6 +2881,12 @@ payload.is_finished &&
       }
     });
 
+    const unlistenTiktokLogin = listen<boolean>("tiktok-login-success", () => {
+      setTiktokConnected(true);
+      showToast("TikTok Conectado", "Sesión guardada. El Radar 24/7 ya puede grabar Lives de TikTok.", "success");
+      handleCheckDaemonNow();
+    });
+
     const unlistenDaemon = listen<WatchTarget[]>("daemon-targets-updated", (event) => {
       setDaemonTargets(event.payload);
       setLiveTick(Date.now());
@@ -2872,13 +2942,29 @@ payload.is_finished &&
       }
     });
 
+    const unlistenDaemonAutoCompress = listen<{
+      file_path: string;
+      title: string;
+      preset: string;
+    }>("daemon-auto-compress", (event) => {
+      const p = event.payload;
+      if (!p?.file_path) return;
+      enqueueCompressItem({
+        title: p.title || p.file_path.split(/[\\/]/).pop() || "Grabación Radar",
+        file_path: p.file_path,
+      });
+      showToast("Auto-Compresión Radar", `${p.title} enviado al Compresor`, "info");
+    });
+
     return () => {
       unlistenProgress.then((f) => f());
       unlistenError.then((f) => f());
       unlistenTwitchLogin.then((f) => f());
+      unlistenTiktokLogin.then((f) => f());
       unlistenDaemon.then((f) => f());
       unlistenDaemonProgress.then((f) => f());
       unlistenLiveM3u8.then((f) => f());
+      unlistenDaemonAutoCompress.then((f) => f());
     };
   }, []);
 
@@ -3009,7 +3095,7 @@ payload.is_finished &&
 
   // Main search handler (Twitch, Kick, Web)
   const searchReqIdRef = useRef(0);
-  const handleSearch = async (queryToSearch?: string, targetPlatform?: "twitch" | "kick" | "web") => {
+  const handleSearch = async (queryToSearch?: string, targetPlatform?: "twitch" | "kick" | "tiktok" | "web") => {
     const reqId = ++searchReqIdRef.current;
     const q = (queryToSearch !== undefined ? queryToSearch : searchQuery).trim();
     setSearchQuery("");
@@ -3022,18 +3108,20 @@ payload.is_finished &&
     const isHttpUrl = /^https?:\/\//i.test(q);
     const isTwitchUrl = lowerQ.includes("twitch.tv/");
     const isKickUrl = lowerQ.includes("kick.com/");
+    const isTikTokUrl = lowerQ.includes("tiktok.com/@") || lowerQ.includes("tiktok.com/");
 
-    let currentPlatform: "twitch" | "kick" | "web" = targetPlatform || platform;
+    let currentPlatform: "twitch" | "kick" | "tiktok" | "web" = targetPlatform || platform;
     if (!targetPlatform) {
       if (isKickUrl) currentPlatform = "kick";
       else if (isTwitchUrl) currentPlatform = "twitch";
+      else if (isTikTokUrl && (lowerQ.includes("/@") || lowerQ.endsWith("/live"))) currentPlatform = "tiktok";
       else if (isHttpUrl) currentPlatform = "web";
     }
     if (currentPlatform !== platform) {
       setPlatform(currentPlatform);
     }
 
-    if (currentPlatform === "web" || (isHttpUrl && !isTwitchUrl && !isKickUrl)) {
+    if (currentPlatform === "web" || (isHttpUrl && !isTwitchUrl && !isKickUrl && !(isTikTokUrl && currentPlatform === "tiktok"))) {
       setWebUrl(q);
       setActiveTab("web_downloader");
       handleExtractWebMedia(q);
@@ -3391,6 +3479,14 @@ payload.is_finished &&
     } else if (cleanQuery.includes("kick.com/")) {
       const parts = cleanQuery.split("kick.com/")[1].split("?")[0].split("/").filter(Boolean);
       cleanQuery = parts[0] || "";
+    } else if (cleanQuery.includes("tiktok.com/")) {
+      const atMatch = cleanQuery.match(/@([a-zA-Z0-9_.-]+)/);
+      if (atMatch?.[1]) {
+        cleanQuery = atMatch[1];
+      } else {
+        const parts = cleanQuery.split("tiktok.com/")[1].split("?")[0].split("/").filter(Boolean);
+        cleanQuery = parts[0] || "";
+      }
     }
     cleanQuery = cleanQuery.replace(/^@+/, "").trim().toLowerCase();
 
@@ -3454,6 +3550,39 @@ payload.is_finished &&
           });
 
         fetchChannelClips(cleanQuery, "twitch", clipFilterPeriod, clipSortOrder, false);
+      } else if (currentPlatform === "tiktok") {
+        const tt = await invoke<any>("get_tiktok_channel", { username: cleanQuery });
+        if (reqId !== searchReqIdRef.current) return;
+        setChannel({
+          id: tt.username,
+          login: tt.username,
+          display_name: tt.display_name || tt.username,
+          description: tt.bio || "",
+          profile_image_url: tt.avatar_url || "",
+          banner_image_url: tt.thumbnail_url || tt.avatar_url || "",
+          followers_count: tt.followers_count || 0,
+          is_verified: Boolean(tt.is_verified),
+          is_live: Boolean(tt.is_live),
+          title: tt.title || (tt.is_live ? `TikTok Live @${tt.username}` : ""),
+          thumbnail: tt.thumbnail_url || tt.avatar_url || "",
+          category: "TikTok Live",
+          viewers: tt.viewers || 0,
+          viewer_count: tt.viewers || 0,
+        });
+        setChannelSubTab("live");
+        setVods([]);
+        setClips([]);
+        if (tt.is_live) {
+          if (Array.isArray(tt.qualities) && tt.qualities.length > 0) {
+            setQualities(sortQualitiesDesc(tt.qualities));
+          } else if (tt.needs_auth) {
+            showToast(
+              "TikTok requiere sesión",
+              "El canal está en vivo pero TikTok bloqueó el flujo. Conecta tu sesión de TikTok en Radar 24/7.",
+              "info"
+            );
+          }
+        }
       } else {
         // Kick Channel (via Windows curl.exe SChannel backend)
         const chan = await invoke<any>("get_kick_channel", { slug: cleanQuery });
@@ -3515,7 +3644,7 @@ payload.is_finished &&
       }
     } catch (err: any) {
       if (reqId !== searchReqIdRef.current) return;
-      const platformName = currentPlatform === "kick" ? "Kick" : "Twitch";
+      const platformName = currentPlatform === "kick" ? "Kick" : currentPlatform === "tiktok" ? "TikTok" : "Twitch";
       const errDetail = typeof err === "string" ? err : err?.message || "";
       const msg = errDetail && !errDetail.includes("no encontrado") 
         ? `Error al buscar '${cleanQuery}' en ${platformName}: ${errDetail}`
@@ -3577,8 +3706,8 @@ payload.is_finished &&
     return list;
   }, [savedStatusList, config?.saved_channels, followingPlatform, followingStatus, followingSearch, followingSort]);
 
-  const handleQuickAddToRadar = async (channelName: string, targetPlatform: "twitch" | "kick") => {
-    const clean = channelName.trim().toLowerCase();
+  const handleQuickAddToRadar = async (channelName: string, targetPlatform: "twitch" | "kick" | "tiktok") => {
+    const clean = channelName.trim().replace(/^@+/, "").toLowerCase();
     if (!clean) return;
     const existing = daemonTargets.find(
       (t) => t.channel.toLowerCase() === clean && t.platform.toLowerCase() === targetPlatform
@@ -3596,7 +3725,7 @@ payload.is_finished &&
       quality: "source",
       is_recording: false,
       ad_handling: "global",
-      record_mode: "dvr_from_start",
+      record_mode: targetPlatform === "tiktok" ? "live" : "dvr_from_start",
       output_format: "global",
       stable_sync: false,
       use_filename_template: true,
@@ -3605,7 +3734,13 @@ payload.is_finished &&
       await invoke("add_daemon_target", { target });
       const updated = await invoke<WatchTarget[]>("get_daemon_targets");
       setDaemonTargets(updated);
-      showToast("Añadido a Radar 24/7", `${clean} (${targetPlatform}) se grabará desde minuto 0 al iniciar directo.`, "success");
+      showToast(
+        "Añadido a Radar 24/7",
+        targetPlatform === "tiktok"
+          ? `${clean} (TikTok) se grabará automáticamente al iniciar Live.`
+          : `${clean} (${targetPlatform}) se grabará desde minuto 0 al iniciar directo.`,
+        "success"
+      );
     } catch (e: any) {
       showToast("Error al añadir a Radar 24/7", String(e), "error");
     }
@@ -3613,14 +3748,30 @@ payload.is_finished &&
 
   // Daemon 24/7 Watch Rules Handlers
   const handleAddDaemonRule = async () => {
-    if (!newRuleChannel.trim()) {
+    let cleanChannel = newRuleChannel.trim();
+    if (cleanChannel.includes("tiktok.com/") || cleanChannel.includes("@")) {
+      const atMatch = cleanChannel.match(/@([a-zA-Z0-9_.-]+)/);
+      if (atMatch?.[1]) cleanChannel = atMatch[1];
+    }
+    cleanChannel = cleanChannel.replace(/^@/, "").toLowerCase();
+    if (!cleanChannel) {
       setDaemonMessage("Introduce el nombre del canal a vigilar");
+      return;
+    }
+    const existing = daemonTargets.find(
+      (t) =>
+        t.channel.trim().replace(/^@/, "").toLowerCase() === cleanChannel &&
+        t.platform.toLowerCase() === newRulePlatform.toLowerCase()
+    );
+    if (existing) {
+      setDaemonMessage(`⚠️ Ya existe una regla para ${cleanChannel} (${newRulePlatform}).`);
+      showToast("Regla duplicada", `${cleanChannel} ya tiene una regla en Radar 24/7.`, "info");
       return;
     }
     const target: WatchTarget = {
       id: `rule_${Date.now()}`,
       platform: newRulePlatform,
-      channel: newRuleChannel.trim().toLowerCase(),
+      channel: cleanChannel,
       enabled: true,
       quality: newRuleQuality,
       category_filter: newRuleGame.trim() || undefined,
@@ -3985,8 +4136,10 @@ platform: "web",
     initialQuality?: StreamQuality;
     channelLogin?: string;
     channelDisplayName?: string;
-    platform?: "twitch" | "kick" | "web";
+    platform?: "twitch" | "kick" | "tiktok" | "web";
     isLive?: boolean;
+    initialCropStart?: number;
+    initialCropEnd?: number;
   }) => {
     if (!config) return;
 
@@ -4131,14 +4284,14 @@ params.type === "vod"
       suggestedFilename: generatedFilename,
       format: config.default_output_format || "mp4",
       stableSync: Boolean(config.stable_edit_sync),
-      cropFromType: "start",
-      cropFromH: 0,
-      cropFromM: 0,
-      cropFromS: 0,
-      cropToType: "end",
-      cropToH: endH,
-      cropToM: endM,
-      cropToS: endS,
+      cropFromType: params.initialCropStart !== undefined ? "custom" : "start",
+      cropFromH: params.initialCropStart !== undefined ? Math.floor(params.initialCropStart / 3600) : 0,
+      cropFromM: params.initialCropStart !== undefined ? Math.floor((params.initialCropStart % 3600) / 60) : 0,
+      cropFromS: params.initialCropStart !== undefined ? Math.floor(params.initialCropStart % 60) : 0,
+      cropToType: params.initialCropEnd !== undefined ? "custom" : "end",
+      cropToH: params.initialCropEnd !== undefined ? Math.floor(params.initialCropEnd / 3600) : endH,
+      cropToM: params.initialCropEnd !== undefined ? Math.floor((params.initialCropEnd % 3600) / 60) : endM,
+      cropToS: params.initialCropEnd !== undefined ? Math.floor(params.initialCropEnd % 60) : endS,
       downloadChat: false,
       unmuteAudio: config.unmute_vods !== false,
       updateTrack: params.type === "stream",
@@ -4328,7 +4481,7 @@ platform: downloadModal.platform || platform,
       gameName?: string;
       directClipUrl?: string;
       sourceM3u8?: string;
-      platform?: "twitch" | "kick" | "web";
+      platform?: "twitch" | "kick" | "tiktok" | "web";
     }
   ) => {
     e.stopPropagation();
@@ -5996,6 +6149,11 @@ pushRecentSearch(raw);
           setActiveTab("discover");
           setIsSearchStripOpen(false);
           handleSearch(raw, "twitch");
+        } else if (lower.includes("tiktok.com/@") || (lower.includes("tiktok.com/") && lower.includes("/live"))) {
+          setPlatform("tiktok");
+          setActiveTab("discover");
+          setIsSearchStripOpen(false);
+          handleSearch(raw, "tiktok");
         } else if (/^https?:\/\//i.test(raw)) {
           setPlatform("web");
           setActiveTab("web_downloader");
@@ -6025,13 +6183,13 @@ pushRecentSearch(raw);
           flexShrink: 0,
         }}
         onClick={() => {
-          const next = platform === "twitch" ? "kick" : "twitch";
+          const next = platform === "twitch" ? "kick" : platform === "kick" ? "tiktok" : "twitch";
           setPlatform(next);
           if (errorMessage) setErrorMessage(null);
         }}
-        title="Plataforma por defecto al buscar por nombre (los enlaces URL se detectan automáticamente)"
+        title="Plataforma por defecto al buscar por nombre (Twitch → Kick → TikTok; los enlaces URL se detectan automáticamente)"
       >
-        <span>{platform === "kick" ? "🟢 Kick" : "🟣 Twitch"}</span>
+        <span>{platform === "kick" ? "🟢 Kick" : platform === "tiktok" ? "🎵 TikTok" : "🟣 Twitch"}</span>
       </button>
       <div style={{ position: "relative", flex: 1, minWidth: 0, display: "flex" }}>
         <input
@@ -6604,7 +6762,7 @@ pushRecentSearch(raw);
                             {channel.display_name}
                           </span>
                           {(channel.is_partner || channel.is_verified) && (
-                            <span title="Verificado" style={{ color: platform === "kick" ? "#53fc18" : "#9146ff", fontSize: "14px", fontWeight: 700 }}>
+                            <span title="Verificado" style={{ color: platform === "kick" ? "#53fc18" : platform === "tiktok" ? "#fe2c55" : "#9146ff", fontSize: "14px", fontWeight: 700 }}>
                               ✓
                             </span>
                           )}
@@ -6675,8 +6833,8 @@ pushRecentSearch(raw);
                       <button
                         type="button"
                         className="tool-action-btn"
-                        onClick={() => handleQuickAddToRadar(channel.login, platform === "kick" ? "kick" : "twitch")}
-                        title="Añadir este canal a Grabación 24/7 (DVR desde minuto 0)"
+                        onClick={() => handleQuickAddToRadar(channel.login, platform === "kick" ? "kick" : platform === "tiktok" ? "tiktok" : "twitch")}
+                        title={platform === "tiktok" ? "Añadir este usuario de TikTok a Grabación 24/7" : "Añadir este canal a Grabación 24/7 (DVR desde minuto 0)"}
                       >
                         {daemonTargets.some(
                           (t) => t.channel.toLowerCase() === channel.login.toLowerCase() && t.platform.toLowerCase() === platform.toLowerCase()
@@ -6688,18 +6846,26 @@ pushRecentSearch(raw);
                         type="button"
                         className="tool-action-btn"
                         title={`Abrir página de ${channel.display_name} en el navegador`}
-                        onClick={() => openBrowserUrl(`https://${platform === "twitch" ? "twitch.tv" : "kick.com"}/${channel.login}`)}
+                        onClick={() =>
+                          openBrowserUrl(
+                            platform === "tiktok"
+                              ? `https://www.tiktok.com/@${channel.login}/live`
+                              : `https://${platform === "twitch" ? "twitch.tv" : "kick.com"}/${channel.login}`
+                          )
+                        }
                       >
                         Abrir ↗
                       </button>
-                      <button
-                        type="button"
-                        className={platform === "twitch" ? "btn-switch-platform-kick" : "btn-switch-platform-twitch"}
-                        title={`Buscar si ${channel.display_name} existe en ${platform === "twitch" ? "Kick" : "Twitch"}`}
-                        onClick={() => handleSearch(channel.login, platform === "twitch" ? "kick" : "twitch")}
-                      >
-                        {platform === "twitch" ? "Ver en Kick" : "Ver en Twitch"}
-                      </button>
+                      {platform !== "tiktok" && (
+                        <button
+                          type="button"
+                          className={platform === "twitch" ? "btn-switch-platform-kick" : "btn-switch-platform-twitch"}
+                          title={`Buscar si ${channel.display_name} existe en ${platform === "twitch" ? "Kick" : "Twitch"}`}
+                          onClick={() => handleSearch(channel.login, platform === "twitch" ? "kick" : "twitch")}
+                        >
+                          {platform === "twitch" ? "Ver en Kick" : "Ver en Twitch"}
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -6728,18 +6894,22 @@ pushRecentSearch(raw);
                     >
                       🔴 Directo {channel.is_live && <span style={{ color: "#ef4444" }}>•</span>}
                     </button>
-                    <button
-                      className={`subtab-btn ${channelSubTab === "vods" ? "active" : ""}`}
-                      onClick={() => setChannelSubTab("vods")}
-                    >
-                      🎬 Emisiones Pasadas ({vods.length})
-                    </button>
-                    <button
-                      className={`subtab-btn ${channelSubTab === "clips" ? "active" : ""}`}
-                      onClick={() => setChannelSubTab("clips")}
-                    >
-                      ✂️ Clips Populares ({clips.length})
-                    </button>
+                    {platform !== "tiktok" && (
+                      <>
+                        <button
+                          className={`subtab-btn ${channelSubTab === "vods" ? "active" : ""}`}
+                          onClick={() => setChannelSubTab("vods")}
+                        >
+                          🎬 Emisiones Pasadas ({vods.length})
+                        </button>
+                        <button
+                          className={`subtab-btn ${channelSubTab === "clips" ? "active" : ""}`}
+                          onClick={() => setChannelSubTab("clips")}
+                        >
+                          ✂️ Clips Populares ({clips.length})
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   {/* SUBTAB 1: LIVE */}
@@ -7525,12 +7695,15 @@ pushRecentSearch(raw);
                       id: c.name,
                       title: c.title || `Directo de ${c.display_name}`,
                       subtitle: `${c.display_name} • ${c.platform.toUpperCase()}`,
-              platform: c.platform as "twitch" | "kick",
+                      platform: c.platform as "twitch" | "kick" | "tiktok",
                       thumbnailUrl:
                         c.platform === "twitch"
                           ? `https://static-cdn.jtvnw.net/previews-ttv/live_user_${c.name.toLowerCase()}-640x360.jpg`
                           : c.live_thumbnail || c.avatar_url,
-                      browserUrl: `https://${c.platform === "twitch" ? "twitch.tv" : "kick.com"}/${c.name}`,
+                      browserUrl:
+                        c.platform === "tiktok"
+                          ? `https://www.tiktok.com/@${c.name.replace(/^@+/, "")}/live`
+                          : `https://${c.platform === "twitch" ? "twitch.tv" : "kick.com"}/${c.name}`,
                       rawItem: { ...c, login: c.name },
                     })
                   }
@@ -7568,12 +7741,15 @@ pushRecentSearch(raw);
                   id: c.name,
                   title: c.title || `Directo de ${c.display_name}`,
                   subtitle: `${c.display_name} • ${c.platform.toUpperCase()}`,
-          platform: c.platform as "twitch" | "kick",
+                  platform: c.platform as "twitch" | "kick" | "tiktok",
                   thumbnailUrl:
                     c.platform === "twitch"
                       ? `https://static-cdn.jtvnw.net/previews-ttv/live_user_${c.name.toLowerCase()}-640x360.jpg`
                       : c.live_thumbnail || c.avatar_url,
-                  browserUrl: `https://${c.platform === "twitch" ? "twitch.tv" : "kick.com"}/${c.name}`,
+                  browserUrl:
+                    c.platform === "tiktok"
+                      ? `https://www.tiktok.com/@${c.name.replace(/^@+/, "")}/live`
+                      : `https://${c.platform === "twitch" ? "twitch.tv" : "kick.com"}/${c.name}`,
                   rawItem: { ...c, login: c.name },
                 })
               }
@@ -7601,7 +7777,47 @@ pushRecentSearch(raw);
                   </div>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  {(newRulePlatform === "tiktok" || daemonTargets.some((t) => t.platform === "tiktok")) && (
+                    <button
+                      type="button"
+                      className="tool-action-btn"
+                      onClick={async () => {
+                        if (tiktokConnected) {
+                          const ok = await requestAppConfirm(
+                            "Desconectar TikTok",
+                            "¿Deseas cerrar la sesión guardada de TikTok? Si solo quieres renovarla, haz clic en Cancelar y vuelve a iniciar sesión.",
+                            "Desconectar"
+                          );
+                          if (ok) {
+                            await invoke("logout_tiktok").catch(console.warn);
+                            setTiktokConnected(false);
+                            showToast("TikTok desconectado", "Se eliminaron las cookies de sesión de TikTok.", "info");
+                          }
+                        } else {
+                          await invoke("open_tiktok_internal_login").catch((e) =>
+                            showToast("Error", String(e), "error")
+                          );
+                        }
+                      }}
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: "12px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        borderColor: tiktokConnected ? "rgba(34, 197, 94, 0.45)" : "rgba(254, 44, 85, 0.55)",
+                        color: tiktokConnected ? "#86efac" : "#fda4af",
+                      }}
+                      title={
+                        tiktokConnected
+                          ? "Sesión de TikTok activa (clic para desconectar)"
+                          : "Inicia sesión en TikTok para que el Radar pueda grabar Lives protegidos"
+                      }
+                    >
+                      {tiktokConnected ? "✅ TikTok Conectado" : "🔐 Conectar TikTok"}
+                    </button>
+                  )}
                   <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Radar cada 25s</span>
                   <button
                     className="tool-action-btn"
@@ -7631,12 +7847,13 @@ pushRecentSearch(raw);
                   />
                   <select
                     className="platform-select"
-                    style={{ minWidth: "105px", padding: "7px 10px" }}
+                    style={{ minWidth: "115px", padding: "7px 10px" }}
                     value={newRulePlatform}
                     onChange={(e) => setNewRulePlatform(e.target.value as any)}
                   >
                     <option value="twitch">Twitch</option>
                     <option value="kick">Kick</option>
+                    <option value="tiktok">TikTok Live</option>
                   </select>
                   <select
                     className="platform-select"
@@ -8516,6 +8733,38 @@ pushRecentSearch(raw);
                   </button>
                 )}
               </div>
+
+              <Suspense fallback={null}>
+                <StudioProToolsBar
+                  clipInput={clipInput}
+                  clipStart={clipStart}
+                  clipEnd={clipEnd}
+                  clipSegments={clipSegments}
+                  studioComp={studioComp}
+                  studioExportFormat={studioExportFormat}
+                  subtitleStyle={subtitleStyle}
+                  subtitleY={subtitleY}
+                  subtitleText={subtitleText}
+                  aiSubsAssPath={aiSubsAssPath}
+                  aiSubsSrtPath={aiSubsSrtPath}
+                  hasAiPhrases={aiSubsPhrases.length > 0}
+                  videoCodec={config?.video_codec_preference || "h264"}
+                  compressionCrf={config?.compression_crf ?? 21}
+                  downloadDir={config?.download_dir || ""}
+                  isClipping={isClipping}
+                  buildExportComposition={buildExportComposition}
+                  onApplyTemplate={(tpl) => {
+                    setStudioComp(tpl.composition);
+                    setStudioExportFormat(tpl.exportFormat);
+                    setSubtitleStyle(tpl.subtitleStyle as any);
+                    setSubtitleY(tpl.subtitleY);
+                  }}
+                  onLoadProcessedVideo={(path) => {
+                    loadVideoFromPath(path);
+                  }}
+                  showToast={showToast}
+                />
+              </Suspense>
 
               {/* Unified DaVinci Studio Top Bar */}
               <div className="studio-top-bar">
@@ -10236,7 +10485,9 @@ pushRecentSearch(raw);
       {/* Unified In-App Native Media Player (Modal + Theater + Draggable Mini-Player) */}
       <Suspense fallback={null}>
         <NativePlayerModal
-  player={nativePlayer}
+          player={nativePlayer}
+          downloadDir={config?.download_dir}
+          showToast={showToast}
           onClose={() => setNativePlayer(null)}
           onToggleMode={() =>
             setNativePlayer((prev) =>
@@ -10339,11 +10590,36 @@ pushRecentSearch(raw);
       platform: plat,
             });
           }}
+          onDownloadRange={(entry, startSec, endSec) => {
+            const raw = entry.rawItem || {};
+            const plat = (entry.platform === "kick" ? "kick" : "twitch") as "twitch" | "kick";
+            openAdvancedModalForContent({
+              type: entry.kind === "stream" ? "stream" : entry.kind === "vod" ? "vod" : "clip",
+              id: entry.kind === "stream" ? `live_${entry.id}` : entry.id,
+              title: entry.title,
+              thumbnailUrl: entry.thumbnailUrl || "",
+              durationSeconds: raw.duration_seconds || 0,
+              createdAt: raw.created_at || new Date().toLocaleString(),
+              gameName: raw.game_name || raw.category,
+              sourceM3u8: raw.source_m3u8,
+              directClipUrl: raw.clip_url,
+              channelLogin: raw.channelLogin || raw.login || raw.name || entry.id,
+              channelDisplayName: raw.channelDisplayName || raw.display_name || entry.id,
+              platform: plat,
+              initialCropStart: startSec,
+              initialCropEnd: endSec,
+            });
+          }}
           onEditInStudio={
             enabledModules.clip_studio
-              ? (path) => {
+              ? async (path, range) => {
                   setActiveTab("clip_studio");
-                  loadVideoFromPath(path);
+                  await loadVideoFromPath(path);
+                  if (range && range.end > range.start) {
+                    setClipStart(range.start);
+                    setClipEnd(range.end);
+                    setClipSegments([{ id: "seg_0", start: range.start, end: range.end }]);
+                  }
                 }
               : undefined
           }

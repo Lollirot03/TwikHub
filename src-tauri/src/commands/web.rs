@@ -335,3 +335,30 @@ pub async fn download_selected_web_images(
     state.web.download_selected_images(images, &output_dir).await.map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub async fn download_web_subtitles_only(
+    state: State<'_, AppState>,
+    url: String,
+    output_dir: String,
+    lang: Option<String>,
+) -> Result<String, String> {
+    state
+        .web
+        .download_subtitles_only(&url, &output_dir, lang.as_deref().unwrap_or("es"))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn fetch_web_channel_feed(
+    state: State<'_, AppState>,
+    url: String,
+    limit: Option<usize>,
+) -> Result<Vec<services::web::WebFeedItem>, String> {
+    state
+        .web
+        .fetch_channel_feed(&url, limit.unwrap_or(12))
+        .await
+        .map_err(|e| e.to_string())
+}
+

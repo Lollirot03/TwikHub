@@ -20,6 +20,16 @@ pub struct WebFormat {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebFeedItem {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub duration_seconds: u64,
+    pub thumbnail_url: String,
+    pub uploader: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebMediaItem {
     pub url: String,
     pub title: String,
@@ -101,7 +111,7 @@ impl WebEngine {
         cmd
     }
 
-    fn find_binary(name: &str) -> Option<PathBuf> {
+    pub fn find_binary(name: &str) -> Option<PathBuf> {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf()));
         let mut candidates = Vec::new();
         if let Some(ref d) = exe_dir {
@@ -746,5 +756,155 @@ impl WebEngine {
             }
         }
         Ok(downloaded)
+    }
+
+    /// Downloads only .srt subtitles / transcript without downloading the video
+    pub async fn download_subtitles_only(
+        &self,
+        url: &str,
+        output_dir: &str,
+        lang: &str,
+    ) -> Result<String> {
+        let trimmed = url.trim();
+        if trimmed.is_empty() || trimmed.starts_with('-') {
+            return Err(anyhow!("URL inválida"));
+        }
+        tokio::fs::create_dir_all(output_dir).await?;
+
+        let lang_arg = if lang.trim().is_empty() {
+            "es,en".to_string()
+        } else {
+            format!("{},es,en", lang.trim())
+        };
+
+        let mut cmd = self.create_ytdlp_cmd();
+        cmd.args([
+            "--skip-download",
+            "--write-subs",
+            "--write-auto-subs",
+            "--sub-langs",
+            &lang_arg,
+            "--sub-format",
+            "srt",
+            "--convert-subs",
+            "srt",
+            "--no-playlist",
+            "-P",
+            output_dir,
+            "-o",
+            "%(title).120B.%(ext)s",
+            "--",
+            trimmed,
+        ]);
+
+        let output = cmd.output().await?;
+        if !output.status.success() {
+            let detail = Self::extract_stderr_summary(&output);
+            return Err(anyhow!(
+                "No se pudieron extraer subtítulos: {}",
+                if detail.is_empty() { "sin subtítulos disponibles" } else { &detail }
+            ));
+        }
+
+        Ok(output_dir.to_string())
+    }
+
+    /// Lists recent entries from a YouTube/TikTok channel or playlist URL
+    pub async fn fetch_channel_feed(&self, url: &str, limit: usize) -> Result<Vec<WebFeedItem>> {
+        let trimmed = url.trim();
+        if trimmed.is_empty() || trimmed.starts_with('-') {
+            return Err(anyhow!("URL de canal o playlist inválida"));
+        }
+        let max_items = limit.clamp(1, 30);
+
+        let mut cmd = self.create_ytdlp_cmd();
+        cmd.args([
+            "--flat-playlist",
+            "--dump-single-json",
+            "--playlist-end",
+            &max_items.to_string(),
+            "--no-warnings",
+            "--",
+            trimmed,
+        ]);
+
+        let output = cmd.output().await?;
+        if !output.status.success() {
+            let detail = Self::extract_stderr_summary(&output);
+            return Err(anyhow!(
+                "No se pudo leer el canal/playlist: {}",
+                if detail.is_empty() { "error desconocido" } else { &detail }
+            ));
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let parsed: serde_json::Value = serde_json::from_str(&stdout)
+            .map_err(|e| anyhow!("Respuesta inválida del feed: {}", e))?;
+
+        let feed_uploader = parsed
+            .get("uploader")
+            .or_else(|| parsed.get("channel"))
+            .or_else(|| parsed.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Canal Web")
+            .to_string();
+
+        let entries = parsed
+            .get("entries")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let mut items = Vec::new();
+        for entry in entries {
+            let id = entry.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = entry.get("title").and_then(|v| v.as_str()).unwrap_or("Vídeo").to_string();
+            let raw_url = entry
+                .get("webpage_url")
+                .or_else(|| entry.get("url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let item_url = if raw_url.starts_with("http") {
+                raw_url
+            } else if !id.is_empty() && trimmed.to_lowercase().contains("youtube") {
+                format!("https://www.youtube.com/watch?v={}", id)
+            } else {
+                raw_url
+            };
+            if item_url.is_empty() {
+                continue;
+            }
+            let duration_seconds = entry
+                .get("duration")
+                .and_then(|v| v.as_f64())
+                .map(|d| d.max(0.0) as u64)
+                .unwrap_or(0);
+            let thumbnail_url = entry
+                .get("thumbnails")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.last())
+                .and_then(|t| t.get("url"))
+                .and_then(|u| u.as_str())
+                .or_else(|| entry.get("thumbnail").and_then(|u| u.as_str()))
+                .unwrap_or("")
+                .to_string();
+            let uploader = entry
+                .get("uploader")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&feed_uploader)
+                .to_string();
+
+            items.push(WebFeedItem {
+                id: if id.is_empty() { item_url.clone() } else { id },
+                title,
+                url: item_url,
+                duration_seconds,
+                thumbnail_url,
+                uploader,
+            });
+        }
+
+        Ok(items)
     }
 }

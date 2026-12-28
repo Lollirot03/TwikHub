@@ -1,18 +1,54 @@
-import { Dispatch, SetStateAction } from "react";
+import { Dispatch, SetStateAction, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  FileText,
   Globe,
   Image as ImageIcon,
+  ListChecks,
+  Music,
   Package,
   Play,
+  Plus,
+  RefreshCw,
+  Rss,
   Sliders,
+  Trash2,
+  Upload,
 } from "lucide-react";
 import { AppConfig, WebMediaItem } from "../types/twikhub";
 import { NativeMediaEntry } from "./NativePlayerModal";
 import { formatSeconds } from "../utils/formatters";
+
+interface WebFeedItem {
+  id: string;
+  title: string;
+  url: string;
+  duration_seconds: number;
+  thumbnail_url: string;
+  uploader: string;
+}
+
+interface SavedWebFeed {
+  id: string;
+  url: string;
+  label: string;
+}
+
+const WEB_FEEDS_KEY = "twikhub_web_feeds_v1";
+
+function loadSavedWebFeeds(): SavedWebFeed[] {
+  try {
+    const raw = localStorage.getItem(WEB_FEEDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 interface WebDownloaderTabProps {
   webUrl: string;
@@ -53,17 +89,401 @@ export function WebDownloaderTab({
   config,
   showToast,
 }: WebDownloaderTabProps) {
+  const [webMode, setWebMode] = useState<"single" | "multi" | "feed">("single");
+  const [subsLoading, setSubsLoading] = useState<boolean>(false);
+
+  // Multi-URL state
+  const [multiUrlsText, setMultiUrlsText] = useState<string>("");
+  const [multiProfile, setMultiProfile] = useState<"video" | "mp3" | "srt" | "gallery">("video");
+  const [multiRunning, setMultiRunning] = useState<boolean>(false);
+  const [multiResults, setMultiResults] = useState<{ url: string; status: "done" | "error"; detail?: string }[]>([]);
+
+  // Web Feeds / Playlists state
+  const [savedFeeds, setSavedFeeds] = useState<SavedWebFeed[]>(() => loadSavedWebFeeds());
+  const [newFeedUrl, setNewFeedUrl] = useState<string>("");
+  const [activeFeedId, setActiveFeedId] = useState<string>("");
+  const [feedItems, setFeedItems] = useState<WebFeedItem[]>([]);
+  const [feedLoading, setFeedLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WEB_FEEDS_KEY, JSON.stringify(savedFeeds));
+    } catch {
+      // ignore storage errors
+    }
+  }, [savedFeeds]);
+
+  const targetOutDir = webDownloadDir || config?.download_dir || "C:\\Downloads";
+
+  const handleQuickSubtitlesOnly = async (targetUrl: string) => {
+    if (!targetUrl.trim() || subsLoading) return;
+    setSubsLoading(true);
+    try {
+      const dir = await invoke<string>("download_web_subtitles_only", {
+        url: targetUrl.trim(),
+        outputDir: targetOutDir,
+        lang: "es",
+      });
+      showToast("Subtítulos .srt guardados", `Carpeta: ${dir}`, "success");
+    } catch (e) {
+      showToast("Sin subtítulos", String(e), "error");
+    } finally {
+      setSubsLoading(false);
+    }
+  };
+
+  const handleQuickAudioOnly = async (targetUrl: string, titleHint: string) => {
+    try {
+      const safeName = (titleHint || `audio_${Date.now()}`).replace(/[^a-z0-9 _-]/gi, "_").slice(0, 80);
+      const outputPath = `${targetOutDir}\\${safeName}.mp3`;
+      showToast("Descargando MP3", titleHint || targetUrl, "info");
+      await invoke("download_web_video", {
+        url: targetUrl.trim(),
+        outputPath,
+        formatId: "bestaudio",
+        isAudioOnly: true,
+      });
+      showToast("MP3 guardado", outputPath, "success");
+    } catch (e) {
+      showToast("Error descargando MP3", String(e), "error");
+    }
+  };
+
+  const handleRunMultiUrls = async () => {
+    const urls = Array.from(
+      new Set(
+        multiUrlsText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => /^https?:\/\//i.test(l))
+      )
+    );
+    if (urls.length === 0 || multiRunning) return;
+    setMultiRunning(true);
+    setMultiResults([]);
+    const results: { url: string; status: "done" | "error"; detail?: string }[] = [];
+
+    for (let i = 0; i < urls.length; i++) {
+      const u = urls[i];
+      try {
+        if (multiProfile === "srt") {
+          await invoke("download_web_subtitles_only", { url: u, outputDir: targetOutDir, lang: "es" });
+        } else if (multiProfile === "gallery") {
+          await invoke("download_web_gallery", { url: u, outputDir: targetOutDir });
+        } else {
+          const isAudio = multiProfile === "mp3";
+          const ext = isAudio ? "mp3" : "mp4";
+          const outPath = `${targetOutDir}\\web_batch_${Date.now()}_${i + 1}.${ext}`;
+          await invoke("download_web_video", {
+            url: u,
+            outputPath: outPath,
+            formatId: isAudio ? "bestaudio" : "best",
+            isAudioOnly: isAudio,
+          });
+        }
+        results.push({ url: u, status: "done" });
+      } catch (err) {
+        results.push({ url: u, status: "error", detail: String(err) });
+      }
+      setMultiResults([...results]);
+    }
+
+    setMultiRunning(false);
+    const okCount = results.filter((r) => r.status === "done").length;
+    showToast("Lote Multi-URL completado", `${okCount} de ${urls.length} enlaces procesados.`, "success");
+  };
+
+  const handleLoadFeed = async (feedUrl: string, feedId?: string) => {
+    if (!feedUrl.trim() || feedLoading) return;
+    setFeedLoading(true);
+    if (feedId) setActiveFeedId(feedId);
+    try {
+      const items = await invoke<WebFeedItem[]>("fetch_web_channel_feed", {
+        url: feedUrl.trim(),
+        limit: 12,
+      });
+      setFeedItems(items);
+    } catch (e) {
+      showToast("Error cargando feed", String(e), "error");
+    } finally {
+      setFeedLoading(false);
+    }
+  };
+
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
-        <h2 style={{ fontSize: "17px", margin: 0, display: "inline-flex", alignItems: "center", gap: "8px" }}>
-          <Globe size={18} />
-          <span>Descargador Web Universal</span>
-        </h2>
-        <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-          YouTube, TikTok, Instagram, X, Reddit • Subtítulos, SponsorBlock, galerías y MP3
-        </span>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap" }}>
+          <h2 style={{ fontSize: "17px", margin: 0, display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <Globe size={18} />
+            <span>Descargador Web Universal</span>
+          </h2>
+          <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+            YouTube, TikTok, Instagram, X, Reddit • Subtítulos, Multi-URL, Feeds y MP3
+          </span>
+        </div>
+
+        <div style={{ display: "flex", gap: "6px" }}>
+          <button
+            type="button"
+            className={`tool-action-btn ${webMode === "single" ? "active" : ""}`}
+            style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+            onClick={() => setWebMode("single")}
+          >
+            <Globe size={13} />
+            <span>Enlace Único</span>
+          </button>
+          <button
+            type="button"
+            className={`tool-action-btn ${webMode === "multi" ? "active" : ""}`}
+            style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+            onClick={() => setWebMode("multi")}
+          >
+            <ListChecks size={13} />
+            <span>Multi-URL (.txt)</span>
+          </button>
+          <button
+            type="button"
+            className={`tool-action-btn ${webMode === "feed" ? "active" : ""}`}
+            style={{ padding: "5px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+            onClick={() => setWebMode("feed")}
+          >
+            <Rss size={13} />
+            <span>Radar Canales / Playlists</span>
+          </button>
+        </div>
       </div>
+
+      {webMode === "multi" && (
+        <div className="batch-filter-card" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <strong style={{ fontSize: "13px" }}>Pegado Masivo de Enlaces (1 por línea)</strong>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <label
+                className="tool-action-btn"
+                style={{ padding: "5px 10px", fontSize: "12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              >
+                <Upload size={13} />
+                <span>Importar .txt</span>
+                <input
+                  type="file"
+                  accept=".txt"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = () => setMultiUrlsText(String(reader.result || ""));
+                    reader.readAsText(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
+              </label>
+              <select
+                className="platform-select"
+                style={{ padding: "5px 8px", fontSize: "12px" }}
+                value={multiProfile}
+                onChange={(e) => setMultiProfile(e.target.value as any)}
+              >
+                <option value="video">Máxima Calidad (Vídeo)</option>
+                <option value="mp3">Solo Audio (MP3)</option>
+                <option value="srt">Solo Subtítulos (.srt)</option>
+                <option value="gallery">Solo Galería / Fotos</option>
+              </select>
+              <button
+                type="button"
+                className="ai-btn-primary"
+                style={{ padding: "6px 14px", fontSize: "12px" }}
+                disabled={multiRunning || !multiUrlsText.trim()}
+                onClick={handleRunMultiUrls}
+              >
+                {multiRunning ? "Procesando lote..." : "Ejecutar Lote"}
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            className="search-input"
+            rows={7}
+            style={{ width: "100%", padding: "10px", fontSize: "12.5px", fontFamily: "monospace", resize: "vertical" }}
+            placeholder={"https://www.youtube.com/watch?v=...\nhttps://www.tiktok.com/@...\nhttps://x.com/..."}
+            value={multiUrlsText}
+            onChange={(e) => setMultiUrlsText(e.target.value)}
+          />
+
+          {multiResults.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "4px", maxHeight: "180px", overflowY: "auto", fontSize: "12px" }}>
+              {multiResults.map((r, i) => (
+                <div
+                  key={`${r.url}_${i}`}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    padding: "4px 8px",
+                    background: "var(--bg-secondary)",
+                    borderRadius: "6px",
+                  }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.url}</span>
+                  <span style={{ color: r.status === "done" ? "#4ade80" : "#f87171", fontWeight: 700 }}>
+                    {r.status === "done" ? "Listo" : "Error"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {webMode === "feed" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div className="batch-filter-card" style={{ padding: "10px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <input
+                type="text"
+                className="search-input"
+                style={{ flex: 1, padding: "8px 12px", fontSize: "13px" }}
+                placeholder="URL de canal o playlist (ej. https://www.youtube.com/@canal/videos o playlist)..."
+                value={newFeedUrl}
+                onChange={(e) => setNewFeedUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newFeedUrl.trim()) {
+                    const item: SavedWebFeed = {
+                      id: `wf_${Date.now()}`,
+                      url: newFeedUrl.trim(),
+                      label: newFeedUrl.trim().replace(/^https?:\/\/(www\.)?/, "").slice(0, 42),
+                    };
+                    setSavedFeeds((prev) => [item, ...prev]);
+                    setNewFeedUrl("");
+                    handleLoadFeed(item.url, item.id);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="search-btn"
+                disabled={feedLoading || !newFeedUrl.trim()}
+                onClick={() => {
+                  if (!newFeedUrl.trim()) return;
+                  const item: SavedWebFeed = {
+                    id: `wf_${Date.now()}`,
+                    url: newFeedUrl.trim(),
+                    label: newFeedUrl.trim().replace(/^https?:\/\/(www\.)?/, "").slice(0, 42),
+                  };
+                  setSavedFeeds((prev) => [item, ...prev]);
+                  setNewFeedUrl("");
+                  handleLoadFeed(item.url, item.id);
+                }}
+                style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+              >
+                <Plus size={14} />
+                <span>Seguir y Cargar</span>
+              </button>
+            </div>
+
+            {savedFeeds.length > 0 && (
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                {savedFeeds.map((sf) => (
+                  <div
+                    key={sf.id}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      background: activeFeedId === sf.id ? "var(--accent-glow)" : "var(--bg-secondary)",
+                      border: `1px solid ${activeFeedId === sf.id ? "var(--accent-theme)" : "var(--border-color)"}`,
+                      borderRadius: "999px",
+                      padding: "3px 9px",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadFeed(sf.url, sf.id)}
+                      style={{ background: "none", border: "none", color: "var(--text-main)", cursor: "pointer", padding: 0, display: "inline-flex", alignItems: "center", gap: "5px" }}
+                    >
+                      <RefreshCw size={11} />
+                      <span>{sf.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSavedFeeds((prev) => prev.filter((x) => x.id !== sf.id))}
+                      style={{ background: "none", border: "none", color: "var(--text-tertiary)", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {feedLoading && (
+            <div style={{ padding: "20px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              Cargando últimos vídeos del canal/playlist...
+            </div>
+          )}
+
+          {!feedLoading && feedItems.length > 0 && (
+            <div className="media-grid">
+              {feedItems.map((fi) => (
+                <div key={fi.id} className="media-card">
+                  <div className="thumbnail-container">
+                    {fi.thumbnail_url ? (
+                      <img src={fi.thumbnail_url} alt={fi.title} className="thumbnail-img" loading="lazy" />
+                    ) : (
+                      <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-secondary)" }}>
+                        <Globe size={22} />
+                      </div>
+                    )}
+                    {fi.duration_seconds > 0 && (
+                      <span className="duration-tag">{formatSeconds(fi.duration_seconds)}</span>
+                    )}
+                  </div>
+                  <div className="media-info">
+                    <div className="media-title" title={fi.title}>{fi.title}</div>
+                    <div className="media-meta">{fi.uploader}</div>
+                    <div style={{ display: "flex", gap: "6px", marginTop: "8px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="tool-action-btn"
+                        style={{ padding: "4px 8px", fontSize: "12px" }}
+                        onClick={() => {
+                          setWebUrl(fi.url);
+                          setWebMode("single");
+                          handleExtractWebMedia();
+                        }}
+                      >
+                        Analizar
+                      </button>
+                      <button
+                        type="button"
+                        className="tool-action-btn"
+                        style={{ padding: "4px 8px", fontSize: "12px" }}
+                        onClick={() => handleQuickAudioOnly(fi.url, fi.title)}
+                      >
+                        MP3
+                      </button>
+                      <button
+                        type="button"
+                        className="tool-action-btn"
+                        style={{ padding: "4px 8px", fontSize: "12px" }}
+                        onClick={() => handleQuickSubtitlesOnly(fi.url)}
+                      >
+                        .SRT
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {webMode === "single" && (
+        <>
 
       <div className="batch-filter-card" style={{ padding: "10px 14px", marginBottom: "14px" }}>
         <div style={{ display: "flex", gap: "8px" }}>
@@ -152,6 +572,27 @@ export function WebDownloaderTab({
                 >
                   <Sliders size={15} />
                   <span>Abrir Opciones Avanzadas de Descarga</span>
+                </button>
+                <button
+                  type="button"
+                  className="tool-action-btn"
+                  style={{ padding: "10px 14px", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                  disabled={subsLoading}
+                  onClick={() => handleQuickSubtitlesOnly(webItem.url)}
+                  title="Descargar solo la transcripción .srt sin bajar el vídeo"
+                >
+                  <FileText size={15} />
+                  <span>{subsLoading ? "Extrayendo .srt..." : "Solo Subtítulos (.srt)"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="tool-action-btn"
+                  style={{ padding: "10px 14px", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                  onClick={() => handleQuickAudioOnly(webItem.url, webItem.title)}
+                  title="Descargar solo el audio limpio en MP3"
+                >
+                  <Music size={15} />
+                  <span>Solo MP3</span>
                 </button>
               </div>
             </div>
@@ -273,6 +714,8 @@ export function WebDownloaderTab({
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

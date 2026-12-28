@@ -312,3 +312,133 @@ pub fn logout_twitch(state: State<'_, AppState>) -> Result<(), String> {
     state.storage.save_config(&cfg).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub fn get_tiktok_auth_status(state: State<'_, AppState>) -> bool {
+    state.tiktok.has_session_cookies()
+}
+
+#[tauri::command]
+pub fn logout_tiktok(state: State<'_, AppState>) -> Result<(), String> {
+    let path = state.storage.tiktok_cookies_path();
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_tiktok_internal_login(app_handle: AppHandle) -> Result<(), String> {
+    if let Some(w) = app_handle.get_webview_window("tiktok-login") {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+
+    let login_url = WebviewUrl::External(
+        "https://www.tiktok.com/login"
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?,
+    );
+
+    let script = r#"
+        (function() {
+            function injectBanner() {
+                if (document.getElementById("twikhub-tiktok-auth-banner")) return;
+                var banner = document.createElement("div");
+                banner.id = "twikhub-tiktok-auth-banner";
+                banner.innerHTML = "🔐 <b>TwikHub</b>: Inicia sesión en TikTok para grabar Lives. Se guardará automáticamente al entrar.";
+                banner.setAttribute("style", "position:fixed;top:0;left:0;right:0;height:34px;background:linear-gradient(90deg,#fe2c55,#25f4ee);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.6);z-index:9999999;display:flex;align-items:center;justify-content:center;font-family:Segoe UI,sans-serif;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,0.5);pointer-events:none;");
+                if (document.body) {
+                    document.body.prepend(banner);
+                } else if (document.documentElement) {
+                    document.documentElement.appendChild(banner);
+                }
+            }
+            setInterval(injectBanner, 800);
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", injectBanner);
+            } else {
+                injectBanner();
+            }
+        })();
+    "#;
+
+    let _window = WebviewWindowBuilder::new(&app_handle, "tiktok-login", login_url)
+        .title("Iniciar sesión en TikTok - TwikHub")
+        .inner_size(520.0, 740.0)
+        .center()
+        .resizable(true)
+        .initialization_script(script)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let app_poll = app_handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let Ok(url_main) = "https://www.tiktok.com".parse::<url::Url>() else {
+            return;
+        };
+        let Ok(url_webcast) = "https://webcast.tiktok.com".parse::<url::Url>() else {
+            return;
+        };
+        for _ in 0..180 {
+            tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
+            let Some(w) = app_poll.get_webview_window("tiktok-login") else {
+                break;
+            };
+            let mut all_cookies = Vec::new();
+            if let Ok(c1) = w.cookies_for_url(url_main.clone()) {
+                all_cookies.extend(c1);
+            }
+            if let Ok(c2) = w.cookies_for_url(url_webcast.clone()) {
+                all_cookies.extend(c2);
+            }
+            let has_session = all_cookies.iter().any(|c| {
+                let n = c.name();
+                (n == "sessionid" || n == "sessionid_ss" || n == "sid_tt") && !c.value().is_empty()
+            });
+            if has_session {
+                let mut seen = std::collections::HashSet::new();
+                let mut netscape = String::from("# Netscape HTTP Cookie File\n");
+                for c in all_cookies {
+                    let domain = c.domain().unwrap_or(".tiktok.com");
+                    let normalized_domain = if domain.starts_with('.') {
+                        domain.to_string()
+                    } else {
+                        format!(".{}", domain)
+                    };
+                    let key = format!("{}\t{}", normalized_domain, c.name());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    let path = c.path().unwrap_or("/");
+                    let secure = if c.secure().unwrap_or(true) { "TRUE" } else { "FALSE" };
+                    let exp = c
+                        .expires()
+                        .and_then(|e| match e {
+                            tauri::webview::cookie::Expiration::DateTime(dt) => Some(dt.unix_timestamp()),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    netscape.push_str(&format!(
+                        "{}\tTRUE\t{}\t{}\t{}\t{}\t{}\n",
+                        normalized_domain,
+                        path,
+                        secure,
+                        exp,
+                        c.name(),
+                        c.value()
+                    ));
+                }
+                let state = app_poll.state::<AppState>();
+                let cookies_path = state.storage.tiktok_cookies_path();
+                if std::fs::write(&cookies_path, netscape).is_ok() {
+                    let _ = app_poll.emit("tiktok-login-success", true);
+                    let _ = w.close();
+                    break;
+                }
+            }
+        }
+    });
+
+    Ok(())
+}
+

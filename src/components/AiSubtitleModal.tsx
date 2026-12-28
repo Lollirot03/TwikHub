@@ -14,6 +14,12 @@ import {
   type SubtitleStyleConfig,
   type SubtitleWord,
 } from "../types/subtitles";
+import {
+  normalizeHexColor,
+  SaveColorButton,
+  SavedColorPalette,
+  useSavedColors,
+} from "./SavedColorPalette";
 export {
   PRESET_STYLES,
   type SubtitlePhrase,
@@ -158,6 +164,8 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
 
   // Styling state
   const [styleConfig, setStyleConfig] = useState<SubtitleStyleConfig>(initialConfig || PRESET_STYLES.hormozi);
+  const [activeColorField, setActiveColorField] = useState<"primaryColor" | "secondaryColor" | "outlineColor">("secondaryColor");
+  const { savedColors, saveColor, deleteColor } = useSavedColors();
   const [aspectRatio, setAspectRatio] = useState<SubtitleAspectRatio>("9:16");
   const [exportFps, setExportFps] = useState<number | "auto">("auto");
   const [sampleText, setSampleText] = useState<string>(
@@ -2024,13 +2032,29 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           type="color"
                           className="ai-color-btn"
                           value={styleConfig.primaryColor}
-                          onChange={(e) => setStyleConfig((prev) => ({ ...prev, preset: "custom", primaryColor: e.target.value.toUpperCase() }))}
+                          onFocus={() => setActiveColorField("primaryColor")}
+                          onChange={(e) => {
+                            setActiveColorField("primaryColor");
+                            setStyleConfig((prev) => ({ ...prev, preset: "custom", primaryColor: e.target.value.toUpperCase() }));
+                          }}
                         />
                         <input
                           type="text"
                           className="ai-hex-input"
                           value={styleConfig.primaryColor}
-                          onChange={(e) => setStyleConfig((prev) => ({ ...prev, preset: "custom", primaryColor: e.target.value.toUpperCase() }))}
+                          onFocus={() => setActiveColorField("primaryColor")}
+                          onChange={(e) => {
+                            setActiveColorField("primaryColor");
+                            setStyleConfig((prev) => ({ ...prev, preset: "custom", primaryColor: e.target.value.toUpperCase() }));
+                          }}
+                        />
+                        <SaveColorButton
+                          color={styleConfig.primaryColor}
+                          isSaved={savedColors.includes(normalizeHexColor(styleConfig.primaryColor) || "")}
+                          onSave={(hex) => {
+                            saveColor(hex);
+                            showToast("Color Guardado", `${hex.toUpperCase()} añadido a tus colores favoritos.`, "success");
+                          }}
                         />
                       </div>
                     </div>
@@ -2042,13 +2066,29 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           type="color"
                           className="ai-color-btn"
                           value={styleConfig.secondaryColor}
-                          onChange={(e) => setStyleConfig((prev) => ({ ...prev, preset: "custom", secondaryColor: e.target.value.toUpperCase() }))}
+                          onFocus={() => setActiveColorField("secondaryColor")}
+                          onChange={(e) => {
+                            setActiveColorField("secondaryColor");
+                            setStyleConfig((prev) => ({ ...prev, preset: "custom", secondaryColor: e.target.value.toUpperCase() }));
+                          }}
                         />
                         <input
                           type="text"
                           className="ai-hex-input"
                           value={styleConfig.secondaryColor}
-                          onChange={(e) => setStyleConfig((prev) => ({ ...prev, preset: "custom", secondaryColor: e.target.value.toUpperCase() }))}
+                          onFocus={() => setActiveColorField("secondaryColor")}
+                          onChange={(e) => {
+                            setActiveColorField("secondaryColor");
+                            setStyleConfig((prev) => ({ ...prev, preset: "custom", secondaryColor: e.target.value.toUpperCase() }));
+                          }}
+                        />
+                        <SaveColorButton
+                          color={styleConfig.secondaryColor}
+                          isSaved={savedColors.includes(normalizeHexColor(styleConfig.secondaryColor) || "")}
+                          onSave={(hex) => {
+                            saveColor(hex);
+                            showToast("Color Guardado", `${hex.toUpperCase()} añadido a tus colores favoritos.`, "success");
+                          }}
                         />
                       </div>
                     </div>
@@ -2060,13 +2100,29 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                           type="color"
                           className="ai-color-btn"
                           value={styleConfig.outlineColor}
-                          onChange={(e) => setStyleConfig((prev) => ({ ...prev, preset: "custom", outlineColor: e.target.value.toUpperCase() }))}
+                          onFocus={() => setActiveColorField("outlineColor")}
+                          onChange={(e) => {
+                            setActiveColorField("outlineColor");
+                            setStyleConfig((prev) => ({ ...prev, preset: "custom", outlineColor: e.target.value.toUpperCase() }));
+                          }}
                         />
                         <input
                           type="text"
                           className="ai-hex-input"
                           value={styleConfig.outlineColor}
-                          onChange={(e) => setStyleConfig((prev) => ({ ...prev, preset: "custom", outlineColor: e.target.value.toUpperCase() }))}
+                          onFocus={() => setActiveColorField("outlineColor")}
+                          onChange={(e) => {
+                            setActiveColorField("outlineColor");
+                            setStyleConfig((prev) => ({ ...prev, preset: "custom", outlineColor: e.target.value.toUpperCase() }));
+                          }}
+                        />
+                        <SaveColorButton
+                          color={styleConfig.outlineColor}
+                          isSaved={savedColors.includes(normalizeHexColor(styleConfig.outlineColor) || "")}
+                          onSave={(hex) => {
+                            saveColor(hex);
+                            showToast("Color Guardado", `${hex.toUpperCase()} añadido a tus colores favoritos.`, "success");
+                          }}
                         />
                       </div>
                     </div>
@@ -2084,6 +2140,29 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                       />
                     </div>
                   </div>
+
+                  <SavedColorPalette
+                    savedColors={savedColors}
+                    activeColor={styleConfig[activeColorField]}
+                    targets={[
+                      { id: "primaryColor", label: "Texto" },
+                      { id: "secondaryColor", label: "Resalte" },
+                      { id: "outlineColor", label: "Borde" },
+                    ]}
+                    activeTargetId={activeColorField}
+                    onSelectTarget={(id) =>
+                      setActiveColorField(id as "primaryColor" | "secondaryColor" | "outlineColor")
+                    }
+                    onApplyColor={(hex) =>
+                      setStyleConfig((prev) => ({ ...prev, preset: "custom", [activeColorField]: hex }))
+                    }
+                    onRemoveColor={deleteColor}
+                    onSaveActiveColor={() => {
+                      const hex = styleConfig[activeColorField];
+                      saveColor(hex);
+                      showToast("Color Guardado", `${hex.toUpperCase()} añadido a tus colores favoritos.`, "success");
+                    }}
+                  />
                 </div>
 
                 {/* 2D POSITIONING */}

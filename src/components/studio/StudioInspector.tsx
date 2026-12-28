@@ -16,6 +16,7 @@ import { StudioSelection } from "./StudioCanvas";
 import { formatSeconds } from "../../utils/formatters";
 import { SubtitlePhrase, SubtitleStyleConfig } from "../AiSubtitleModal";
 import { FontPicker } from "./FontPicker";
+import { SavedColorPalette, useSavedColors } from "../SavedColorPalette";
 import {
   QUICK_TEXT_PALETTES,
   STUDIO_TEXT_STYLE_PRESETS,
@@ -141,6 +142,8 @@ export function StudioInspector({
     selectedTarget?.kind === "text"
       ? composition.text_layers.find((l) => l.id === selectedTarget.id) || null
       : null;
+  const { savedColors, saveColor, deleteColor } = useSavedColors();
+  const [activeTextColorField, setActiveTextColorField] = useState<"color" | "bg_color" | "border_color" | "glow_color">("color");
 
   const fitSelectedVideo = (mode: "contain" | "cover") => {
     if (!selectedVideo) return;
@@ -1905,7 +1908,11 @@ export function StudioInspector({
                     <input
                       type="color"
                       value={selectedText.color}
-                      onChange={(e) => onUpdateTextLayer(selectedText.id, { color: e.target.value })}
+                      onFocus={() => setActiveTextColorField("color")}
+                      onChange={(e) => {
+                        setActiveTextColorField("color");
+                        onUpdateTextLayer(selectedText.id, { color: e.target.value });
+                      }}
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
@@ -1914,7 +1921,11 @@ export function StudioInspector({
                     <input
                       type="color"
                       value={selectedText.bg_color}
-                      onChange={(e) => onUpdateTextLayer(selectedText.id, { bg_color: e.target.value })}
+                      onFocus={() => setActiveTextColorField("bg_color")}
+                      onChange={(e) => {
+                        setActiveTextColorField("bg_color");
+                        onUpdateTextLayer(selectedText.id, { bg_color: e.target.value });
+                      }}
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
@@ -1923,7 +1934,11 @@ export function StudioInspector({
                     <input
                       type="color"
                       value={selectedText.border_color}
-                      onChange={(e) => onUpdateTextLayer(selectedText.id, { border_color: e.target.value })}
+                      onFocus={() => setActiveTextColorField("border_color")}
+                      onChange={(e) => {
+                        setActiveTextColorField("border_color");
+                        onUpdateTextLayer(selectedText.id, { border_color: e.target.value });
+                      }}
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
@@ -1932,16 +1947,54 @@ export function StudioInspector({
                     <input
                       type="color"
                       value={selectedText.glow_color || "#06b6d4"}
-                      onChange={(e) =>
+                      onFocus={() => setActiveTextColorField("glow_color")}
+                      onChange={(e) => {
+                        setActiveTextColorField("glow_color");
                         onUpdateTextLayer(selectedText.id, {
                           glow_color: e.target.value,
                           glow_enabled: true,
-                        })
-                      }
+                        });
+                      }}
                       style={{ width: "100%", height: "22px", border: "none", cursor: "pointer" }}
                     />
                   </label>
                 </div>
+
+                <SavedColorPalette
+                  compact
+                  savedColors={savedColors}
+                  activeColor={
+                    activeTextColorField === "glow_color"
+                      ? selectedText.glow_color || "#06b6d4"
+                      : selectedText[activeTextColorField]
+                  }
+                  targets={[
+                    { id: "color", label: "Texto" },
+                    { id: "bg_color", label: "Caja" },
+                    { id: "border_color", label: "Borde" },
+                    { id: "glow_color", label: "Neón" },
+                  ]}
+                  activeTargetId={activeTextColorField}
+                  onSelectTarget={(id) =>
+                    setActiveTextColorField(id as "color" | "bg_color" | "border_color" | "glow_color")
+                  }
+                  onApplyColor={(hex) =>
+                    onUpdateTextLayer(
+                      selectedText.id,
+                      activeTextColorField === "glow_color"
+                        ? { glow_color: hex, glow_enabled: true }
+                        : { [activeTextColorField]: hex }
+                    )
+                  }
+                  onRemoveColor={deleteColor}
+                  onSaveActiveColor={() =>
+                    saveColor(
+                      activeTextColorField === "glow_color"
+                        ? selectedText.glow_color || "#06b6d4"
+                        : selectedText[activeTextColorField]
+                    )
+                  }
+                />
 
                 {/* Size, Box Opacity, Radius, Padding, Border Width, Max Width */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>

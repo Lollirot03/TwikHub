@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 
 use crate::engine::{DynamicRateLimiter, HlsDownloadOptions, HlsDownloader, StreamQuality};
-use crate::platforms::{KickClient, TwitchClient};
+use crate::platforms::{KickClient, TikTokClient, TwitchClient};
 use crate::services::{FileNameGenerator, NotificationCategory, NotificationService, StorageManager, WindowsNotificationRequest};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +51,19 @@ pub struct WatchTarget {
     pub stable_sync: Option<bool>,
     #[serde(default)]
     pub record_mode: Option<String>, // "live" | "dvr_from_start" | "notify_only"
+    #[serde(default)]
+    pub auto_organize_by_category: Option<bool>,
+    #[serde(default)]
+    pub auto_transcribe_srt: Option<bool>,
+    #[serde(default)]
+    pub auto_compress_preset: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DaemonAutoCompressEvent {
+    pub file_path: String,
+    pub title: String,
+    pub preset: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +97,13 @@ pub struct DaemonRecordingProgressEvent {
 struct RecordingControls {
     cancel_token: Arc<AtomicBool>,
     stop_and_save_token: Arc<AtomicBool>,
+    channel_key: String,
+}
+
+#[derive(Clone)]
+struct FinishedRecordingGuard {
+    finished_at: std::time::Instant,
+    dvr_vod_id: Option<String>,
 }
 
 pub struct DaemonManager {
@@ -91,6 +111,7 @@ pub struct DaemonManager {
     is_running: Arc<AtomicBool>,
     twitch: Arc<parking_lot::Mutex<TwitchClient>>,
     kick: Arc<KickClient>,
+    tiktok: Arc<TikTokClient>,
     hls: Arc<HlsDownloader>,
     storage: Arc<StorageManager>,
     notifications: Arc<NotificationService>,
@@ -99,12 +120,15 @@ pub struct DaemonManager {
     active_limiters: Arc<parking_lot::Mutex<Vec<Arc<DynamicRateLimiter>>>>,
     active_cancellations: Arc<parking_lot::Mutex<HashMap<String, RecordingControls>>>,
     notified_live_targets: Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
+    check_lock: Arc<Mutex<()>>,
+    recent_finished_recordings: Arc<parking_lot::Mutex<HashMap<String, FinishedRecordingGuard>>>,
 }
 
 impl DaemonManager {
     pub fn new(
         twitch: Arc<parking_lot::Mutex<TwitchClient>>,
         kick: Arc<KickClient>,
+        tiktok: Arc<TikTokClient>,
         hls: Arc<HlsDownloader>,
         storage: Arc<StorageManager>,
         notifications: Arc<NotificationService>,
@@ -120,6 +144,7 @@ impl DaemonManager {
             is_running: Arc::new(AtomicBool::new(true)),
             twitch,
             kick,
+            tiktok,
             hls,
             storage,
             notifications,
@@ -128,6 +153,8 @@ impl DaemonManager {
             active_limiters: Arc::new(parking_lot::Mutex::new(Vec::new())),
             active_cancellations: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             notified_live_targets: Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
+            check_lock: Arc::new(Mutex::new(())),
+            recent_finished_recordings: Arc::new(parking_lot::Mutex::new(HashMap::new())),
         }
     }
 
@@ -147,9 +174,20 @@ impl DaemonManager {
         self.default_save_dir.lock().await.clone()
     }
 
+    fn channel_key(platform: &str, channel: &str) -> String {
+        format!(
+            "{}:{}",
+            platform.trim().to_lowercase(),
+            channel.trim().trim_start_matches('@').to_lowercase()
+        )
+    }
+
     pub async fn replace_targets(&self, mut new_targets: Vec<WatchTarget>) {
-        for target in &mut new_targets {
-            target.is_recording = false;
+        {
+            let active = self.active_cancellations.lock();
+            for target in &mut new_targets {
+                target.is_recording = active.contains_key(&target.id);
+            }
         }
         let mut t = self.targets.lock().await;
         *t = new_targets;
@@ -345,10 +383,32 @@ impl DaemonManager {
         title: String,
         category: String,
         m3u8: String,
+        dvr_vod_id: Option<String>,
         avatar_url: Option<String>,
         thumb_url: Option<String>,
         default_save_dir: &str,
     ) {
+        let cancel_token = Arc::new(AtomicBool::new(false));
+        let stop_and_save_token = Arc::new(AtomicBool::new(false));
+        let ch_key = Self::channel_key(&target.platform, &target.channel);
+        {
+            let mut active = self.active_cancellations.lock();
+            if active.contains_key(&target.id)
+                || active.values().any(|ctrl| ctrl.channel_key == ch_key)
+            {
+                return;
+            }
+            // Al pausar o eliminar un canal en plena grabación, detenemos limpiamente guardando lo ya descargado.
+            // Al cancelar explícitamente, abortamos sin guardar y pausamos la regla.
+            active.insert(
+                target.id.clone(),
+                RecordingControls {
+                    cancel_token: cancel_token.clone(),
+                    stop_and_save_token: stop_and_save_token.clone(),
+                    channel_key: ch_key,
+                },
+            );
+        }
         if let Some(ref wh) = target.discord_webhook {
             let wh_url = wh.clone();
             let desc = format!(
@@ -449,21 +509,9 @@ impl DaemonManager {
         let output_path = FileNameGenerator::resolve_unique_path(&desired_path)
             .to_string_lossy()
             .to_string();
-        let cancel_token = Arc::new(AtomicBool::new(false));
-        let stop_and_save_token = Arc::new(AtomicBool::new(false));
-        {
-            // Al pausar o eliminar un canal en plena grabación, detenemos limpiamente guardando lo ya descargado.
-            // Al cancelar explícitamente, abortamos sin guardar y pausamos la regla.
-            self.active_cancellations.lock().insert(
-                target.id.clone(),
-                RecordingControls {
-                    cancel_token: cancel_token.clone(),
-                    stop_and_save_token: stop_and_save_token.clone(),
-                },
-            );
-        }
         let cancel_token_c = cancel_token.clone();
         let active_cancellations_c = self.active_cancellations.clone();
+        let recent_finished_c = self.recent_finished_recordings.clone();
         let hls_c = self.hls.clone();
         let storage_c = self.storage.clone();
         let notif_c = self.notifications.clone();
@@ -472,6 +520,10 @@ impl DaemonManager {
         let webhook_finish = target.discord_webhook.clone();
         let channel_name = target.channel.clone();
         let title_c = title.clone();
+        let category_c = category.clone();
+        let auto_org_cat = target.auto_organize_by_category.unwrap_or(false);
+        let auto_srt = target.auto_transcribe_srt.unwrap_or(false);
+        let auto_comp_preset = target.auto_compress_preset.clone().unwrap_or_default();
         let avatar_c = avatar_url;
         let thumb_c = thumb_url;
         let filename_c = filename.clone();
@@ -615,7 +667,14 @@ impl DaemonManager {
                     )
                     .await;
 
-                // Mark finished
+                // Mark finished and arm post-recording cooldown so cached live API responses don't re-trigger
+                recent_finished_c.lock().insert(
+                    target_id.clone(),
+                    FinishedRecordingGuard {
+                        finished_at: std::time::Instant::now(),
+                        dvr_vod_id: dvr_vod_id.clone(),
+                    },
+                );
                 {
                     let mut list = targets_arc.lock().await;
                     if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
@@ -627,6 +686,74 @@ impl DaemonManager {
                 if let Some(ref wh) = webhook_finish {
                     let desc = format!("✅ Grabación de **{}** finalizada.\nArchivo: `{}`", channel_name, output_path);
                     Self::send_discord_notification(wh, "Grabación Finalizada con Éxito", &desc, 0x22c55e).await;
+                }
+
+                // Chained post-processing rules for unattended 24/7 Radar
+                let mut final_output_path = output_path.clone();
+                if auto_org_cat && !category_c.trim().is_empty() {
+                    let safe_cat: String = category_c
+                        .trim()
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
+                        .collect();
+                    let cat_dir_name = safe_cat.trim();
+                    if !cat_dir_name.is_empty() {
+                        let src_p = std::path::Path::new(&final_output_path);
+                        if let Some(parent) = src_p.parent() {
+                            let dest_dir = parent.join(cat_dir_name);
+                            if tokio::fs::create_dir_all(&dest_dir).await.is_ok() {
+                                if let Some(fname) = src_p.file_name() {
+                                    let dest_p = FileNameGenerator::resolve_unique_path(&dest_dir.join(fname));
+                                    if tokio::fs::rename(src_p, &dest_p).await.is_ok() {
+                                        final_output_path = dest_p.to_string_lossy().to_string();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if auto_srt {
+                    let video_for_srt = final_output_path.clone();
+                    tokio::spawn(async move {
+                        let py_bin = crate::commands::downloads::find_python_binary().await;
+                        if let Some(script_path) = crate::commands::downloads::find_script_path("whisper_transcribe.py") {
+                            let vp = std::path::Path::new(&video_for_srt);
+                            let stem = vp.file_stem().and_then(|s| s.to_str()).unwrap_or("stream");
+                            let parent = vp.parent().unwrap_or_else(|| std::path::Path::new("."));
+                            let out_json = parent.join(format!("{}_auto_subs.json", stem));
+                            let out_ass = parent.join(format!("{}_auto_subs.ass", stem));
+                            let mut cmd = tokio::process::Command::new(&py_bin);
+                            #[cfg(windows)]
+                            cmd.creation_flags(0x08000000);
+                            let script_str = script_path.to_string_lossy().to_string();
+                            cmd.args([
+                                script_str.as_str(),
+                                "--video",
+                                &video_for_srt,
+                                "--output-json",
+                                &out_json.to_string_lossy(),
+                                "--output-ass",
+                                &out_ass.to_string_lossy(),
+                                "--model",
+                                "base",
+                            ]);
+                            let _ = cmd.output().await;
+                        }
+                    });
+                }
+
+                if !auto_comp_preset.trim().is_empty() {
+                    if let Some(ref app) = app_handle_opt {
+                        let _ = app.emit(
+                            "daemon-auto-compress",
+                            DaemonAutoCompressEvent {
+                                file_path: final_output_path,
+                                title: if title_c.is_empty() { filename_c.clone() } else { title_c.clone() },
+                                preset: auto_comp_preset,
+                            },
+                        );
+                    }
                 }
             }
 
@@ -692,6 +819,7 @@ impl DaemonManager {
         default_save_dir: &str,
         app_handle: Option<&AppHandle>,
     ) -> Vec<WatchTarget> {
+        let _check_guard = self.check_lock.lock().await;
         let targets_snapshot = { self.targets.lock().await.clone() };
         if !self.is_running.load(Ordering::Relaxed) {
             return targets_snapshot;
@@ -704,6 +832,7 @@ impl DaemonManager {
 
         struct ProbeOutcome {
             is_live: bool,
+            needs_auth: bool,
             title: String,
             category: String,
             viewers: u64,
@@ -717,6 +846,7 @@ impl DaemonManager {
         }
 
         let mut to_start_recording = Vec::new();
+        let mut queued_channel_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut live_m3u8_events: Vec<(LiveM3u8DetectedEvent, Option<String>)> = Vec::new();
         let mut check_handles = Vec::new();
         let semaphore = Arc::new(tokio::sync::Semaphore::new(6));
@@ -753,6 +883,7 @@ impl DaemonManager {
             let sem = semaphore.clone();
             let tw_client = self.twitch.lock().clone();
             let kick_client = self.kick.clone();
+            let tiktok_client = self.tiktok.clone();
             let hls_client = self.hls.clone();
             let tw_batch = twitch_batch_map.clone();
 
@@ -810,6 +941,7 @@ impl DaemonManager {
                             );
                             ProbeOutcome {
                                 is_live: true,
+                                needs_auth: false,
                                 title: ch.title,
                                 category: ch.game_name,
                                 viewers: ch.viewer_count,
@@ -824,6 +956,7 @@ impl DaemonManager {
                         } else {
                             ProbeOutcome {
                                 is_live: false,
+                                needs_auth: false,
                                 title: ch.last_broadcast_title.unwrap_or_default(),
                                 category: ch.last_broadcast_game.unwrap_or_default(),
                                 viewers: 0,
@@ -839,8 +972,64 @@ impl DaemonManager {
                     } else {
                         ProbeOutcome {
                             is_live: false,
+                            needs_auth: false,
                             title: String::new(),
                             category: String::new(),
+                            viewers: 0,
+                            avatar_url: None,
+                            thumb_url: None,
+                            master_m3u8: None,
+                            source_m3u8: None,
+                            dvr_vod_id: None,
+                            dvr_master_m3u8: None,
+                            dvr_source_m3u8: None,
+                        }
+                    }
+                } else if target.platform == "tiktok" {
+                    if let Ok(tt) = tiktok_client.probe_live(&target.channel).await {
+                        if tt.is_live {
+                            let source_m3u8 = Self::pick_quality_url(&tt.qualities, &target.quality)
+                                .or_else(|| tt.master_m3u8.clone());
+                            ProbeOutcome {
+                                is_live: true,
+                                needs_auth: tt.needs_auth,
+                                title: if tt.title.is_empty() {
+                                    format!("TikTok Live @{}", tt.username)
+                                } else {
+                                    tt.title
+                                },
+                                category: "TikTok Live".to_string(),
+                                viewers: tt.viewers,
+                                avatar_url: tt.avatar_url,
+                                thumb_url: tt.thumbnail_url,
+                                master_m3u8: tt.master_m3u8,
+                                source_m3u8,
+                                dvr_vod_id: None,
+                                dvr_master_m3u8: None,
+                                dvr_source_m3u8: None,
+                            }
+                        } else {
+                            ProbeOutcome {
+                                is_live: false,
+                                needs_auth: false,
+                                title: String::new(),
+                                category: "TikTok Live".to_string(),
+                                viewers: 0,
+                                avatar_url: tt.avatar_url.clone(),
+                                thumb_url: tt.avatar_url,
+                                master_m3u8: None,
+                                source_m3u8: None,
+                                dvr_vod_id: None,
+                                dvr_master_m3u8: None,
+                                dvr_source_m3u8: None,
+                            }
+                        }
+                    } else {
+                        ProbeOutcome {
+                            is_live: false,
+                            needs_auth: false,
+                            title: String::new(),
+                            category: "TikTok Live".to_string(),
                             viewers: 0,
                             avatar_url: None,
                             thumb_url: None,
@@ -888,6 +1077,7 @@ impl DaemonManager {
                         };
                         ProbeOutcome {
                             is_live: true,
+                            needs_auth: false,
                             title: ch.title,
                             category: ch.category,
                             viewers: ch.viewers,
@@ -902,6 +1092,7 @@ impl DaemonManager {
                     } else {
                         ProbeOutcome {
                             is_live: false,
+                            needs_auth: false,
                             title: ch.last_broadcast_title.unwrap_or_default(),
                             category: ch.category,
                             viewers: 0,
@@ -917,6 +1108,7 @@ impl DaemonManager {
                 } else {
                     ProbeOutcome {
                         is_live: false,
+                        needs_auth: false,
                         title: String::new(),
                         category: String::new(),
                         viewers: 0,
@@ -964,7 +1156,10 @@ impl DaemonManager {
                     }
                     item.viewer_count = Some(viewers);
 
-                    if item.is_recording {
+                    let already_recording = item.is_recording
+                        || self.active_cancellations.lock().contains_key(&item.id);
+                    if already_recording {
+                        item.is_recording = true;
                         item.last_status = Some("🔴 En directo • Grabando emisión".to_string());
                     } else if is_live {
                         // Check category filter (supports multiple comma/pipe-separated categories)
@@ -1087,36 +1282,75 @@ impl DaemonManager {
                                     ));
                                 }
                             } else if let (true, Some(url)) = (filter_ok, chosen_url) {
-                                item.is_recording = true;
-                                item.last_status = Some(if wants_dvr && probe.dvr_source_m3u8.is_some() {
-                                    "⏪ En directo • Grabando desde minuto 0 (DVR)...".to_string()
+                                let ch_key = Self::channel_key(&item.platform, &item.channel);
+                                let channel_busy = self
+                                    .active_cancellations
+                                    .lock()
+                                    .values()
+                                    .any(|ctrl| ctrl.channel_key == ch_key)
+                                    || queued_channel_keys.contains(&ch_key);
+                                let cooldown_guard = self.recent_finished_recordings.lock().get(&item.id).cloned();
+
+                                if channel_busy {
+                                    item.last_status = Some("🔴 En directo • Canal ya grabándose en otra regla".to_string());
+                                } else if let Some(guard) = cooldown_guard.as_ref().filter(|g| g.finished_at.elapsed() < Duration::from_secs(120)) {
+                                    let _ = guard;
+                                    item.last_status = Some("⏳ Enfriamiento post-grabación • Esperando confirmación offline".to_string());
+                                } else if wants_dvr
+                                    && probe.dvr_vod_id.is_some()
+                                    && cooldown_guard
+                                        .as_ref()
+                                        .is_some_and(|g| g.dvr_vod_id.as_deref() == probe.dvr_vod_id.as_deref())
+                                {
+                                    item.last_status = Some("✅ Emisión DVR ya grabada • Esperando nuevo directo".to_string());
                                 } else {
-                                    "🟢 En directo • Iniciando descarga...".to_string()
-                                });
-                                live_m3u8_events.push((
-                                    LiveM3u8DetectedEvent {
-                                        target_id: item.id.clone(),
-                                        platform: item.platform.clone(),
-                                        channel: item.channel.clone(),
-                                        title: title.clone(),
-                                        category: category.clone(),
-                                        detected_at: chrono::Local::now().format("%H:%M:%S").to_string(),
-                                        mode: mode.clone(),
-                                        master_m3u8: probe.master_m3u8.clone(),
-                                        source_m3u8: probe.source_m3u8.clone(),
-                                        dvr_master_m3u8: probe.dvr_master_m3u8.clone(),
-                                        dvr_source_m3u8: probe.dvr_source_m3u8.clone(),
-                                        dvr_vod_id: probe.dvr_vod_id.clone(),
-                                    },
-                                    None,
-                                ));
-                                to_start_recording.push((item.clone(), title.clone(), category.clone(), url, avatar_url.clone(), thumb_url.clone()));
+                                    queued_channel_keys.insert(ch_key);
+                                    item.is_recording = true;
+                                    item.last_status = Some(if wants_dvr && probe.dvr_source_m3u8.is_some() {
+                                        "⏪ En directo • Grabando desde minuto 0 (DVR)...".to_string()
+                                    } else if item.platform == "tiktok" {
+                                        "🟢 En directo (TikTok) • Grabando desde detección...".to_string()
+                                    } else {
+                                        "🟢 En directo • Iniciando descarga...".to_string()
+                                    });
+                                    live_m3u8_events.push((
+                                        LiveM3u8DetectedEvent {
+                                            target_id: item.id.clone(),
+                                            platform: item.platform.clone(),
+                                            channel: item.channel.clone(),
+                                            title: title.clone(),
+                                            category: category.clone(),
+                                            detected_at: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                            mode: mode.clone(),
+                                            master_m3u8: probe.master_m3u8.clone(),
+                                            source_m3u8: probe.source_m3u8.clone(),
+                                            dvr_master_m3u8: probe.dvr_master_m3u8.clone(),
+                                            dvr_source_m3u8: probe.dvr_source_m3u8.clone(),
+                                            dvr_vod_id: probe.dvr_vod_id.clone(),
+                                        },
+                                        None,
+                                    ));
+                                    to_start_recording.push((
+                                        item.clone(),
+                                        title.clone(),
+                                        category.clone(),
+                                        url,
+                                        probe.dvr_vod_id.clone(),
+                                        avatar_url.clone(),
+                                        thumb_url.clone(),
+                                    ));
+                                }
                             } else {
-                                item.last_status = Some("🟡 En directo • Obteniendo stream...".to_string());
+                                item.last_status = Some(if probe.needs_auth {
+                                    "🟡 En directo (TikTok) • Conecta tu sesión de TikTok para grabar".to_string()
+                                } else {
+                                    "🟡 En directo • Obteniendo stream...".to_string()
+                                });
                             }
                         }
                     } else {
                         self.notified_live_targets.lock().remove(&target.id);
+                        self.recent_finished_recordings.lock().remove(&target.id);
                         item.last_status = Some("⚪ Desconectado • Esperando emisión".to_string());
                     }
                 }
@@ -1157,8 +1391,8 @@ impl DaemonManager {
         }
 
         // Trigger any new recordings
-        for (target, title, category, m3u8, avatar_url, thumb_url) in to_start_recording {
-            self.spawn_recording(target, title, category, m3u8, avatar_url, thumb_url, default_save_dir).await;
+        for (target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url) in to_start_recording {
+            self.spawn_recording(target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, default_save_dir).await;
         }
 
         let updated_list = self.targets.lock().await.clone();

@@ -190,6 +190,64 @@ export function CompressorTab({
     return acc;
   }, 0);
 
+  const [scheduleEnabled, setScheduleEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("twikhub_compress_sched_on") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [scheduleStartHour, setScheduleStartHour] = useState<number>(() => {
+    const v = parseInt(localStorage.getItem("twikhub_compress_sched_start") || "1", 10);
+    return Number.isFinite(v) ? Math.max(0, Math.min(23, v)) : 1;
+  });
+  const [scheduleEndHour, setScheduleEndHour] = useState<number>(() => {
+    const v = parseInt(localStorage.getItem("twikhub_compress_sched_end") || "7", 10);
+    return Number.isFinite(v) ? Math.max(0, Math.min(23, v)) : 7;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("twikhub_compress_sched_on", String(scheduleEnabled));
+      localStorage.setItem("twikhub_compress_sched_start", String(scheduleStartHour));
+      localStorage.setItem("twikhub_compress_sched_end", String(scheduleEndHour));
+    } catch {
+      // ignore storage errors
+    }
+  }, [scheduleEnabled, scheduleStartHour, scheduleEndHour]);
+
+  useEffect(() => {
+    if (!scheduleEnabled) return;
+    const isWithinWindow = (hour: number, startH: number, endH: number) => {
+      if (startH <= endH) return hour >= startH && hour < endH;
+      return hour >= startH || hour < endH;
+    };
+    const check = () => {
+      const hour = new Date().getHours();
+      const inside = isWithinWindow(hour, scheduleStartHour, scheduleEndHour);
+      if (inside && !isRunning && pendingCount + pausedCount > 0) {
+        if (pausedCount > 0) onResumeQueue();
+        else onStartQueue();
+      } else if (!inside && isRunning && !isPaused) {
+        onPauseNow();
+      }
+    };
+    check();
+    const timer = window.setInterval(check, 30000);
+    return () => window.clearInterval(timer);
+  }, [
+    scheduleEnabled,
+    scheduleStartHour,
+    scheduleEndHour,
+    isRunning,
+    isPaused,
+    pendingCount,
+    pausedCount,
+    onStartQueue,
+    onResumeQueue,
+    onPauseNow,
+  ]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       {/* Header */}
@@ -378,6 +436,55 @@ export function CompressorTab({
             <option value="notify">🔔 Notificar</option>
             <option value="sleep">💤 Suspender PC</option>
           </select>
+
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "3px 8px",
+              borderRadius: "6px",
+              background: scheduleEnabled ? "var(--accent-glow)" : "var(--bg-secondary)",
+              border: `1px solid ${scheduleEnabled ? "var(--accent-theme)" : "var(--border-color)"}`,
+              fontSize: "12px",
+            }}
+            title="Ejecutar la cola automáticamente solo dentro de esta ventana horaria"
+          >
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={scheduleEnabled}
+                onChange={(e) => setScheduleEnabled(e.target.checked)}
+              />
+              <Clock size={13} />
+              <span>Horario:</span>
+            </label>
+            <select
+              className="platform-select"
+              style={{ padding: "2px 4px", fontSize: "12px" }}
+              value={scheduleStartHour}
+              onChange={(e) => setScheduleStartHour(parseInt(e.target.value, 10) || 0)}
+            >
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, "0")}:00
+                </option>
+              ))}
+            </select>
+            <span>a</span>
+            <select
+              className="platform-select"
+              style={{ padding: "2px 4px", fontSize: "12px" }}
+              value={scheduleEndHour}
+              onChange={(e) => setScheduleEndHour(parseInt(e.target.value, 10) || 0)}
+            >
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, "0")}:00
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Built-in HandBrake-Pro Presets Bar */}

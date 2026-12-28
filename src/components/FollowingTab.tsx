@@ -8,18 +8,18 @@ interface FollowingTabProps {
   savedLoading: boolean;
   liveTick: number;
   followingStatus: "all" | "live" | "offline";
-  followingPlatform: "all" | "twitch" | "kick";
+  followingPlatform: "all" | "twitch" | "kick" | "tiktok";
   followingSearch: string;
   followingSort: "live_first" | "az" | "followers";
   onSetFollowingStatus: (status: "all" | "live" | "offline") => void;
-  onSetFollowingPlatform: (platform: "all" | "twitch" | "kick") => void;
+  onSetFollowingPlatform: (platform: "all" | "twitch" | "kick" | "tiktok") => void;
   onSetFollowingSearch: (search: string) => void;
   onSetFollowingSort: (sort: "live_first" | "az" | "followers") => void;
   onRefresh: () => void;
-  onSelectChannel: (name: string, platform: "twitch" | "kick") => void;
+  onSelectChannel: (name: string, platform: "twitch" | "kick" | "tiktok") => void;
   onPlayLiveChannel: (channel: SavedChannelLiveStatus) => void;
   onOpenBrowserUrl: (url: string) => void;
-  onAddToRadar?: (name: string, platform: "twitch" | "kick") => void;
+  onAddToRadar?: (name: string, platform: "twitch" | "kick" | "tiktok") => void;
   onRemoveChannel: (name: string, platform: string) => void;
 }
 
@@ -53,13 +53,15 @@ export function FollowingTab({
     let offline = 0;
     let twitch = 0;
     let kick = 0;
+    let tiktok = 0;
     for (const c of savedStatusList) {
       if (c.is_live) live += 1;
       else offline += 1;
       if (c.platform === "twitch") twitch += 1;
       else if (c.platform === "kick") kick += 1;
+      else if (c.platform === "tiktok") tiktok += 1;
     }
-    return { live, offline, twitch, kick };
+    return { live, offline, twitch, kick, tiktok };
   }, [savedStatusList]);
 
   return (
@@ -113,6 +115,13 @@ export function FollowingTab({
             onClick={() => onSetFollowingPlatform(followingPlatform === "kick" ? "all" : "kick")}
           >
             🟢 Kick ({counts.kick})
+          </button>
+          <button
+            type="button"
+            className={`saved-filter-badge ${followingPlatform === "tiktok" ? "active" : ""}`}
+            onClick={() => onSetFollowingPlatform(followingPlatform === "tiktok" ? "all" : "tiktok")}
+          >
+            🎵 TikTok ({counts.tiktok})
           </button>
         </div>
 
@@ -316,9 +325,14 @@ export function FollowingTab({
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onOpenBrowserUrl(
-                      `https://${c.platform === "twitch" ? "twitch.tv" : "kick.com"}/${c.name.trim().replace(/^@+/, "")}`
-                    );
+                    const clean = c.name.trim().replace(/^@+/, "");
+                    const url =
+                      c.platform === "twitch"
+                        ? `https://twitch.tv/${clean}`
+                        : c.platform === "tiktok"
+                        ? `https://www.tiktok.com/@${clean}/live`
+                        : `https://kick.com/${clean}`;
+                    onOpenBrowserUrl(url);
                   }}
                 >
                   Abrir ↗
@@ -328,10 +342,10 @@ export function FollowingTab({
                     type="button"
                     className="tool-action-btn"
                     style={{ padding: "3px 8px", fontSize: "12px" }}
-                    title="Añadir este canal a Grabación 24/7 (Daemon DVR)"
+                    title="Añadir este canal a Grabación 24/7"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onAddToRadar(c.name, c.platform as "twitch" | "kick");
+                      onAddToRadar(c.name, c.platform as "twitch" | "kick" | "tiktok");
                     }}
                   >
                     📡 +24/7

@@ -257,6 +257,13 @@ impl StorageManager {
         mgr
     }
 
+    pub fn tiktok_cookies_path(&self) -> PathBuf {
+        self.config_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("tiktok_cookies.txt")
+    }
+
     fn init_history_db(&self) -> Result<()> {
         let conn = rusqlite::Connection::open(&self.db_path)?;
         conn.execute_batch(

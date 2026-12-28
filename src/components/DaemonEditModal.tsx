@@ -108,6 +108,7 @@ export function DaemonEditModal({
               >
                 <option value="twitch">Twitch</option>
                 <option value="kick">Kick</option>
+                <option value="tiktok">TikTok Live</option>
               </select>
             </div>
             <div>
@@ -370,6 +371,54 @@ export function DaemonEditModal({
                 <FolderOpen size={14} style={{ marginRight: "6px", verticalAlign: "text-bottom" }} />
                 Examinar...
               </button>
+            </div>
+          </div>
+
+          {/* Chained Post-Processing Rules */}
+          <div
+            style={{
+              padding: "10px 12px",
+              background: "var(--bg-secondary)",
+              borderRadius: "8px",
+              border: "1px solid var(--border-color)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--accent-theme)" }}>
+              Post-proceso automático al terminar el directo
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(rule.auto_organize_by_category)}
+                onChange={(e) => onChange({ ...rule, auto_organize_by_category: e.target.checked })}
+              />
+              <span>Organizar en subcarpeta según juego/categoría</span>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(rule.auto_transcribe_srt)}
+                onChange={(e) => onChange({ ...rule, auto_transcribe_srt: e.target.checked })}
+              />
+              <span>Generar transcripción .srt/.ass en segundo plano (Whisper)</span>
+            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Auto-enviar al Compresor:</span>
+              <select
+                className="platform-select"
+                style={{ padding: "4px 8px", fontSize: "12px" }}
+                value={rule.auto_compress_preset || ""}
+                onChange={(e) => onChange({ ...rule, auto_compress_preset: e.target.value })}
+              >
+                <option value="">No comprimir automáticamente</option>
+                <option value="master_hevc_10bit">Maestro 10-bit HEVC</option>
+                <option value="web_1080p30">Web 1080p30 (+faststart)</option>
+                <option value="telegram_2gb">Telegram &lt;2GB</option>
+                <option value="discord_25mb">Discord &lt;25MB</option>
+              </select>
             </div>
           </div>
         </div>

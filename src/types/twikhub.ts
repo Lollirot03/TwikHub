@@ -143,6 +143,9 @@ export interface WatchTarget {
   output_format?: "global" | OutputFormatOption;
   stable_sync?: boolean;
   record_mode?: "live" | "dvr_from_start" | "notify_only";
+  auto_organize_by_category?: boolean;
+  auto_transcribe_srt?: boolean;
+  auto_compress_preset?: string;
 }
 
 export interface LiveM3u8DetectedEvent {
@@ -294,7 +297,7 @@ export interface DownloadModalState {
   unmuteAudio: boolean;
   updateTrack: boolean;
   speedLimitMbS: number;
-  platform?: "twitch" | "kick" | "web";
+  platform?: "twitch" | "kick" | "tiktok" | "web";
 }
 
 export interface FilmstripFrame {
