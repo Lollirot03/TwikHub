@@ -136,6 +136,8 @@ pub struct AppConfig {
     pub clipboard_watcher: bool,
     #[serde(default)]
     pub min_free_disk_gb: Option<f64>,
+    #[serde(default = "default_true")]
+    pub use_web_account_cookies: bool,
     #[serde(default)]
     pub enabled_modules: EnabledModules,
 }
@@ -214,6 +216,7 @@ impl Default for AppConfig {
             theme_mode: default_theme_mode(),
             clipboard_watcher: false,
             min_free_disk_gb: None,
+            use_web_account_cookies: true,
             enabled_modules: EnabledModules::default(),
         }
     }
@@ -262,6 +265,19 @@ impl StorageManager {
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."))
             .join("tiktok_cookies.txt")
+    }
+
+    pub fn web_cookies_path(&self, platform: &str) -> PathBuf {
+        let safe: String = platform
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        self.config_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join(format!("web_cookies_{}.dat", safe))
     }
 
     fn init_history_db(&self) -> Result<()> {

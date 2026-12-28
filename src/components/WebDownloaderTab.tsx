@@ -67,6 +67,7 @@ interface WebDownloaderTabProps {
   setWebDownloading: (v: boolean) => void;
   webDownloadDir: string;
   config: AppConfig | null;
+  onToggleUseWebCookies?: (useCookies: boolean) => void;
   showToast: (title: string, message: string, type?: "success" | "error" | "info") => void;
 }
 
@@ -87,6 +88,7 @@ export function WebDownloaderTab({
   setWebDownloading,
   webDownloadDir,
   config,
+  onToggleUseWebCookies,
   showToast,
 }: WebDownloaderTabProps) {
   const [webMode, setWebMode] = useState<"single" | "multi" | "feed">("single");
@@ -223,7 +225,18 @@ export function WebDownloaderTab({
           </span>
         </div>
 
-        <div style={{ display: "flex", gap: "6px" }}>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+          {onToggleUseWebCookies && (
+            <button
+              type="button"
+              className={`tool-action-btn ${(config?.use_web_account_cookies ?? true) ? "active" : ""}`}
+              style={{ padding: "5px 10px", fontSize: "12px" }}
+              onClick={() => onToggleUseWebCookies(!(config?.use_web_account_cookies ?? true))}
+              title="Alternar entre usar tus cuentas web conectadas (DPAPI) o descargar en modo anónimo sin cookies"
+            >
+              {(config?.use_web_account_cookies ?? true) ? "Con cuentas conectadas" : "Modo anónimo"}
+            </button>
+          )}
           <button
             type="button"
             className={`tool-action-btn ${webMode === "single" ? "active" : ""}`}

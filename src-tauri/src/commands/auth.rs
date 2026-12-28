@@ -326,6 +326,348 @@ pub fn logout_tiktok(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WebAccountStatusItem {
+    pub platform: String,
+    pub label: String,
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WebAccountTestResult {
+    pub platform: String,
+    pub valid: bool,
+    pub message: String,
+}
+
+struct WebPlatformSpec {
+    id: &'static str,
+    label: &'static str,
+    login_url: &'static str,
+    cookie_urls: &'static [&'static str],
+    test_url: &'static str,
+    session_markers: &'static [&'static str],
+    allowed_cookies: &'static [&'static str],
+}
+
+const WEB_PLATFORM_SPECS: &[WebPlatformSpec] = &[
+    WebPlatformSpec {
+        id: "instagram",
+        label: "Instagram",
+        login_url: "https://www.instagram.com/accounts/login/",
+        cookie_urls: &["https://www.instagram.com", "https://i.instagram.com"],
+        test_url: "https://www.instagram.com/accounts/edit/",
+        session_markers: &["sessionid"],
+        allowed_cookies: &["sessionid", "ds_user_id", "csrftoken", "mid", "ig_did", "rur"],
+    },
+    WebPlatformSpec {
+        id: "facebook",
+        label: "Facebook",
+        login_url: "https://www.facebook.com/login",
+        cookie_urls: &["https://www.facebook.com", "https://m.facebook.com"],
+        test_url: "https://www.facebook.com/me",
+        session_markers: &["c_user", "xs"],
+        allowed_cookies: &["c_user", "xs", "datr", "sb", "fr"],
+    },
+    WebPlatformSpec {
+        id: "x",
+        label: "X (Twitter)",
+        login_url: "https://x.com/i/flow/login",
+        cookie_urls: &["https://x.com", "https://twitter.com"],
+        test_url: "https://x.com/home",
+        session_markers: &["auth_token"],
+        allowed_cookies: &["auth_token", "ct0", "twid", "kdt"],
+    },
+    WebPlatformSpec {
+        id: "youtube",
+        label: "YouTube",
+        login_url: "https://accounts.google.com/ServiceLogin?service=youtube",
+        cookie_urls: &["https://www.youtube.com", "https://accounts.google.com"],
+        test_url: "https://www.youtube.com/account",
+        session_markers: &["SAPISID", "__Secure-3PAPISID", "SID"],
+        allowed_cookies: &[
+            "SAPISID",
+            "__Secure-3PAPISID",
+            "__Secure-1PAPISID",
+            "SID",
+            "HSID",
+            "SSID",
+            "APISID",
+            "__Secure-1PSID",
+            "__Secure-3PSID",
+            "LOGIN_INFO",
+            "PREF",
+        ],
+    },
+    WebPlatformSpec {
+        id: "reddit",
+        label: "Reddit",
+        login_url: "https://www.reddit.com/login/",
+        cookie_urls: &["https://www.reddit.com", "https://old.reddit.com"],
+        test_url: "https://www.reddit.com/settings",
+        session_markers: &["reddit_session", "token_v2"],
+        allowed_cookies: &["reddit_session", "token_v2", "loid", "edgebucket", "csrf_token"],
+    },
+];
+
+fn find_web_platform_spec(platform: &str) -> Option<&'static WebPlatformSpec> {
+    let p = platform.trim().to_ascii_lowercase();
+    WEB_PLATFORM_SPECS.iter().find(|s| s.id == p)
+}
+
+fn has_valid_web_cookies(raw: &str, spec: &WebPlatformSpec) -> bool {
+    raw.lines().any(|line| {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return false;
+        }
+        let parts: Vec<&str> = trimmed.split('\t').collect();
+        parts.len() >= 7 && spec.session_markers.contains(&parts[5]) && !parts[6].is_empty()
+    })
+}
+
+#[tauri::command]
+pub fn get_web_accounts_status(state: State<'_, AppState>) -> Vec<WebAccountStatusItem> {
+    WEB_PLATFORM_SPECS
+        .iter()
+        .map(|spec| {
+            let path = state.storage.web_cookies_path(spec.id);
+            let connected = crate::platforms::tiktok::read_protected_cookies(&path)
+                .map(|raw| has_valid_web_cookies(&raw, spec))
+                .unwrap_or(false);
+            WebAccountStatusItem {
+                platform: spec.id.to_string(),
+                label: spec.label.to_string(),
+                connected,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn logout_web_account(platform: String, state: State<'_, AppState>) -> Result<(), String> {
+    let spec = find_web_platform_spec(&platform)
+        .ok_or_else(|| format!("Plataforma no soportada: {}", platform))?;
+    let path = state.storage.web_cookies_path(spec.id);
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn test_web_account_session(
+    platform: String,
+    state: State<'_, AppState>,
+) -> Result<WebAccountTestResult, String> {
+    let spec = find_web_platform_spec(&platform)
+        .ok_or_else(|| format!("Plataforma no soportada: {}", platform))?;
+    let path = state.storage.web_cookies_path(spec.id);
+    let Some(raw) = crate::platforms::tiktok::read_protected_cookies(&path) else {
+        return Ok(WebAccountTestResult {
+            platform: spec.id.to_string(),
+            valid: false,
+            message: format!("No hay sesión guardada para {}.", spec.label),
+        });
+    };
+
+    if !has_valid_web_cookies(&raw, spec) {
+        return Ok(WebAccountTestResult {
+            platform: spec.id.to_string(),
+            valid: false,
+            message: "Faltan cookies esenciales de sesión. Vuelve a conectar.".to_string(),
+        });
+    }
+
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    let mut pairs = Vec::new();
+    let mut expired_marker = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split('\t').collect();
+        if parts.len() >= 7 && !parts[5].is_empty() && !parts[6].is_empty() {
+            if let Ok(exp) = parts[4].parse::<i64>() {
+                if exp > 0 && exp < now_secs && spec.session_markers.contains(&parts[5]) {
+                    expired_marker = true;
+                }
+            }
+            pairs.push(format!("{}={}", parts[5], parts[6]));
+        }
+    }
+
+    if expired_marker {
+        return Ok(WebAccountTestResult {
+            platform: spec.id.to_string(),
+            valid: false,
+            message: "La cookie de sesión expiró. Vuelve a iniciar sesión.".to_string(),
+        });
+    }
+
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    match client
+        .get(spec.test_url)
+        .header("Cookie", pairs.join("; "))
+        .send()
+        .await
+    {
+        Ok(resp) => {
+            let final_url = resp.url().as_str().to_ascii_lowercase();
+            let redirected_to_login = final_url.contains("/login") || final_url.contains("accounts.google.com/servicelogin");
+            let ok = resp.status().is_success() && !redirected_to_login;
+            Ok(WebAccountTestResult {
+                platform: spec.id.to_string(),
+                valid: ok,
+                message: if ok {
+                    format!("Sesión de {} activa y cifrada con DPAPI.", spec.label)
+                } else {
+                    format!("{} devolvió HTTP {} (posible sesión caducada).", spec.label, resp.status().as_u16())
+                },
+            })
+        }
+        Err(e) => Ok(WebAccountTestResult {
+            platform: spec.id.to_string(),
+            valid: false,
+            message: format!("No se pudo verificar {}: {}", spec.label, e),
+        }),
+    }
+}
+
+#[tauri::command]
+pub async fn open_web_account_login(
+    platform: String,
+    app_handle: AppHandle,
+) -> Result<(), String> {
+    let spec = find_web_platform_spec(&platform)
+        .ok_or_else(|| format!("Plataforma no soportada: {}", platform))?;
+    let win_label = format!("web-login-{}", spec.id);
+    if let Some(w) = app_handle.get_webview_window(&win_label) {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+
+    let login_url = WebviewUrl::External(
+        spec.login_url
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?,
+    );
+
+    let banner_script = format!(
+        r#"(function() {{
+            function injectBanner() {{
+                if (document.getElementById("twikhub-web-auth-banner")) return;
+                var banner = document.createElement("div");
+                banner.id = "twikhub-web-auth-banner";
+                banner.innerHTML = "🔐 <b>TwikHub</b>: Inicia sesión en {label}. Las cookies esenciales se cifrarán con DPAPI automáticamente.";
+                banner.setAttribute("style", "position:fixed;top:0;left:0;right:0;height:34px;background:#18181b;border-bottom:2px solid #f5a524;color:#fff;z-index:9999999;display:flex;align-items:center;justify-content:center;font-family:Segoe UI,sans-serif;font-size:12.5px;pointer-events:none;");
+                if (document.body) {{ document.body.prepend(banner); }}
+                else if (document.documentElement) {{ document.documentElement.appendChild(banner); }}
+            }}
+            setInterval(injectBanner, 800);
+            if (document.readyState === "loading") {{ document.addEventListener("DOMContentLoaded", injectBanner); }}
+            else {{ injectBanner(); }}
+        }})();"#,
+        label = spec.label
+    );
+
+    let _window = WebviewWindowBuilder::new(&app_handle, &win_label, login_url)
+        .title(format!("Conectar {} - TwikHub", spec.label))
+        .inner_size(520.0, 740.0)
+        .center()
+        .resizable(true)
+        .initialization_script(&banner_script)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let app_poll = app_handle.clone();
+    let plat_id = spec.id.to_string();
+    tauri::async_runtime::spawn(async move {
+        let Some(spec) = find_web_platform_spec(&plat_id) else {
+            return;
+        };
+        let parsed_urls: Vec<url::Url> = spec
+            .cookie_urls
+            .iter()
+            .filter_map(|u| u.parse::<url::Url>().ok())
+            .collect();
+
+        for _ in 0..200 {
+            tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
+            let Some(w) = app_poll.get_webview_window(&win_label) else {
+                break;
+            };
+            let mut all_cookies = Vec::new();
+            for u in &parsed_urls {
+                if let Ok(c) = w.cookies_for_url(u.clone()) {
+                    all_cookies.extend(c);
+                }
+            }
+            let has_session = all_cookies.iter().any(|c| {
+                spec.session_markers.contains(&c.name()) && !c.value().is_empty()
+            });
+            if has_session {
+                let mut seen = std::collections::HashSet::new();
+                let mut netscape = String::from("# Netscape HTTP Cookie File\n");
+                for c in all_cookies {
+                    if !spec.allowed_cookies.contains(&c.name()) {
+                        continue;
+                    }
+                    let domain = c.domain().unwrap_or(".example.com");
+                    let normalized_domain = if domain.starts_with('.') {
+                        domain.to_string()
+                    } else {
+                        format!(".{}", domain)
+                    };
+                    let key = format!("{}\t{}", normalized_domain, c.name());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    let path = c.path().unwrap_or("/");
+                    let secure = if c.secure().unwrap_or(true) { "TRUE" } else { "FALSE" };
+                    let exp = c
+                        .expires()
+                        .and_then(|e| match e {
+                            tauri::webview::cookie::Expiration::DateTime(dt) => Some(dt.unix_timestamp()),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    netscape.push_str(&format!(
+                        "{}\tTRUE\t{}\t{}\t{}\t{}\t{}\n",
+                        normalized_domain,
+                        path,
+                        secure,
+                        exp,
+                        c.name(),
+                        c.value()
+                    ));
+                }
+
+                let state = app_poll.state::<AppState>();
+                let cookies_path = state.storage.web_cookies_path(spec.id);
+                if crate::platforms::tiktok::save_protected_cookies(&cookies_path, &netscape).is_ok() {
+                    let _ = app_poll.emit("web-account-login-success", spec.id);
+                    let _ = w.close();
+                    break;
+                }
+            }
+        }
+    });
+
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn open_tiktok_internal_login(app_handle: AppHandle) -> Result<(), String> {
     if let Some(w) = app_handle.get_webview_window("tiktok-login") {
