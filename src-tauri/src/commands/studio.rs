@@ -525,6 +525,14 @@ pub async fn verify_media_integrity(
 }
 
 #[tauri::command]
+pub async fn repair_media_file(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    state.ffmpeg.repair_media_file(&path).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn extract_audio_to_format(
     input_path: String,
     format: String,
@@ -932,7 +940,11 @@ const ALLOWED_TRIAGE_MEDIA_EXTS: &[&str] = &[
     "mp4", "mkv", "mov", "ts", "webm", "m4a", "wav", "mp3", "srt", "ass", "vtt",
 ];
 
-fn validate_triage_target(src: &std::path::Path, history: &[crate::services::HistoryItem]) -> Result<(), String> {
+fn validate_triage_target(
+    src: &std::path::Path,
+    history: &[crate::services::HistoryItem],
+    allowed_roots: &[std::path::PathBuf],
+) -> Result<(), String> {
     let src_canon = std::fs::canonicalize(src).ok();
     let in_history = history.iter().any(|item| {
         let hp = std::path::Path::new(item.file_path.trim());
@@ -955,10 +967,16 @@ fn validate_triage_target(src: &std::path::Path, history: &[crate::services::His
             ALLOWED_TRIAGE_MEDIA_EXTS.contains(&lower.as_str())
         })
         .unwrap_or(false);
-    if ext_allowed {
+    let in_allowed_root = src_canon.as_ref().is_some_and(|sc| {
+        allowed_roots
+            .iter()
+            .filter_map(|root| std::fs::canonicalize(root).ok())
+            .any(|rc| sc.starts_with(&rc))
+    });
+    if ext_allowed && in_allowed_root {
         return Ok(());
     }
-    Err("Ruta rechazada: el archivo no está en el historial ni tiene una extensión multimedia permitida.".to_string())
+    Err("Ruta rechazada: el archivo no está en el historial ni dentro de tus carpetas de descargas configuradas.".to_string())
 }
 
 pub async fn triage_library_file_inner(
@@ -966,6 +984,7 @@ pub async fn triage_library_file_inner(
     action: String,
     subfolder_name: Option<String>,
     history: &[crate::services::HistoryItem],
+    allowed_roots: &[std::path::PathBuf],
 ) -> Result<Option<String>, String> {
     let trimmed = file_path.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
@@ -975,7 +994,7 @@ pub async fn triage_library_file_inner(
     if src.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !src.is_file() {
         return Err("El archivo no existe o la ruta no es válida.".to_string());
     }
-    validate_triage_target(src, history)?;
+    validate_triage_target(src, history, allowed_roots)?;
 
     if action == "delete" {
         tokio::fs::remove_file(src)
@@ -1029,7 +1048,16 @@ pub async fn triage_library_file(
     state: State<'_, AppState>,
 ) -> Result<Option<String>, String> {
     let cfg = state.storage.load_config();
-    triage_library_file_inner(file_path, action, subfolder_name, &cfg.history).await
+    let mut allowed_roots = Vec::new();
+    if !cfg.download_dir.trim().is_empty() {
+        allowed_roots.push(std::path::PathBuf::from(cfg.download_dir.trim()));
+    }
+    if let Some(ref sdir) = cfg.stream_download_dir {
+        if !sdir.trim().is_empty() {
+            allowed_roots.push(std::path::PathBuf::from(sdir.trim()));
+        }
+    }
+    triage_library_file_inner(file_path, action, subfolder_name, &cfg.history, &allowed_roots).await
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1159,6 +1187,7 @@ mod tests {
             "delete".to_string(),
             None,
             &history,
+            &[],
         )
         .await;
         assert!(outside_res.is_err());
@@ -1169,10 +1198,25 @@ mod tests {
             "delete".to_string(),
             None,
             &history,
+            &[],
         )
         .await;
         assert!(bad_ext_res.is_err());
         assert!(bad_ext_file.exists());
+
+        // 2b. Ruta multimedia válida en extensión pero fuera de historial y fuera de carpetas permitidas -> error
+        let outside_media = dir.join("other_folder_video.mp4");
+        std::fs::write(&outside_media, b"video").unwrap();
+        let outside_media_res = triage_library_file_inner(
+            outside_media.to_string_lossy().to_string(),
+            "delete".to_string(),
+            None,
+            &history,
+            &[],
+        )
+        .await;
+        assert!(outside_media_res.is_err());
+        assert!(outside_media.exists());
 
         // 3. Ruta válida en historial -> se elimina
         let ok_res = triage_library_file_inner(
@@ -1180,6 +1224,7 @@ mod tests {
             "delete".to_string(),
             None,
             &history,
+            &[],
         )
         .await;
         assert!(ok_res.is_ok());

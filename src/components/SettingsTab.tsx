@@ -1,4 +1,4 @@
-import { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { Dispatch, MutableRefObject, SetStateAction, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Blocks,
@@ -182,6 +182,8 @@ export function SettingsTab({
   showToast,
   hasDaemonRecording = false,
 }: SettingsTabProps) {
+  const [updatingGalleryDl, setUpdatingGalleryDl] = useState(false);
+  const [copyingDiag, setCopyingDiag] = useState(false);
   return (
     <div style={{ maxWidth: "100%", width: "100%" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap", marginBottom: "10px" }}>
@@ -1436,27 +1438,69 @@ export function SettingsTab({
                   Motor de descarga web para YouTube, TikTok, Instagram, X (Twitter), Facebook y más de 1000 sitios.
                 </div>
 
-                <div style={{ padding: "10px", background: "var(--bg-secondary)", borderRadius: "8px", fontSize: "12.5px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>Estado: <strong style={{ color: "var(--success)" }}>yt-dlp Integrado & Listo</strong></span>
-                  <button
-                    type="button"
-                    className="ai-btn-primary"
-                    style={{ padding: "6px 12px", fontSize: "12px" }}
-                    disabled={updatingYtdlp}
-                    onClick={async () => {
-                      setUpdatingYtdlp(true);
-                      try {
-                        const res = await invoke<string>("update_ytdlp_engine");
-                        showToast("yt-dlp Actualizado", res, "success");
-                      } catch (err: any) {
-                        showToast("Error Actualizando", String(err), "error");
-                      } finally {
-                        setUpdatingYtdlp(false);
-                      }
-                    }}
-                  >
-                    🔄 {updatingYtdlp ? "Actualizando..." : "Actualizar Motor"}
-                  </button>
+                <div style={{ padding: "10px", background: "var(--bg-secondary)", borderRadius: "8px", fontSize: "12.5px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span>Estado: <strong style={{ color: "var(--success)" }}>yt-dlp &amp; gallery-dl Integrados</strong></span>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="ai-btn-primary"
+                      style={{ padding: "6px 12px", fontSize: "12px" }}
+                      disabled={updatingYtdlp}
+                      onClick={async () => {
+                        setUpdatingYtdlp(true);
+                        try {
+                          const res = await invoke<string>("update_ytdlp_engine");
+                          showToast("yt-dlp Actualizado", res, "success");
+                        } catch (err: any) {
+                          showToast("Error Actualizando", String(err), "error");
+                        } finally {
+                          setUpdatingYtdlp(false);
+                        }
+                      }}
+                    >
+                      🔄 {updatingYtdlp ? "Actualizando..." : "Actualizar yt-dlp"}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-action-btn"
+                      style={{ padding: "6px 12px", fontSize: "12px" }}
+                      disabled={updatingGalleryDl}
+                      onClick={async () => {
+                        setUpdatingGalleryDl(true);
+                        try {
+                          const res = await invoke<string>("update_gallerydl_engine");
+                          showToast("gallery-dl Actualizado", res, "success");
+                        } catch (err: any) {
+                          showToast("Error gallery-dl", String(err), "error");
+                        } finally {
+                          setUpdatingGalleryDl(false);
+                        }
+                      }}
+                    >
+                      🖼️ {updatingGalleryDl ? "Actualizando..." : "Actualizar gallery-dl"}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-action-btn"
+                      style={{ padding: "6px 12px", fontSize: "12px" }}
+                      disabled={copyingDiag}
+                      onClick={async () => {
+                        setCopyingDiag(true);
+                        try {
+                          const diag = await invoke<string>("get_system_diagnostics");
+                          await navigator.clipboard.writeText(diag);
+                          showToast("Diagnóstico copiado", "Se copió el estado de motores y sistema (sin claves ni credenciales).", "success");
+                        } catch (err: any) {
+                          showToast("Error de diagnóstico", String(err), "error");
+                        } finally {
+                          setCopyingDiag(false);
+                        }
+                      }}
+                      title="Copiar versión de TwikHub, FFmpeg, yt-dlp, gallery-dl y espacio en disco sin secretos"
+                    >
+                      📋 {copyingDiag ? "Copiando..." : "Copiar Diagnóstico"}
+                    </button>
+                  </div>
                 </div>
 
                 <label className="settings-checkbox-item">

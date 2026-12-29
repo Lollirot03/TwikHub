@@ -532,6 +532,7 @@ export default function App() {
   });
   const [draggingDaemonId, setDraggingDaemonId] = useState<string | null>(null);
   const [dragOverDaemonId, setDragOverDaemonId] = useState<string | null>(null);
+  const [daemonGroupFilter, setDaemonGroupFilter] = useState<string>("all");
   const [tiktokConnected, setTiktokConnected] = useState(false);
   const [detectedM3u8History, setDetectedM3u8History] = useState<LiveM3u8DetectedEvent[]>(() => {
     try {
@@ -4055,8 +4056,21 @@ platform: sourcePlatform,
     }
   }, [daemonSortMode]);
 
+  const daemonGroups = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of daemonTargets) {
+      const g = t.group_tag?.trim();
+      if (g) set.add(g);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [daemonTargets]);
+
   const displayedDaemonTargets = useMemo(() => {
-    if (daemonSortMode === "manual") return daemonTargets;
+    const filtered =
+      daemonGroupFilter === "all"
+        ? daemonTargets
+        : daemonTargets.filter((t) => (t.group_tag?.trim() || "") === daemonGroupFilter);
+    if (daemonSortMode === "manual") return filtered;
     const rank = (t: WatchTarget): number => {
       if (t.is_recording) return 0;
       const st = (t.last_status || "").toLowerCase();
@@ -4064,7 +4078,7 @@ platform: sourcePlatform,
       if (t.enabled) return 2;
       return 3;
     };
-    return daemonTargets
+    return filtered
       .map((item, idx) => ({ item, idx }))
       .sort((a, b) => {
         const ra = rank(a.item);
@@ -4072,7 +4086,28 @@ platform: sourcePlatform,
         return ra !== rb ? ra - rb : a.idx - b.idx;
       })
       .map((entry) => entry.item);
-  }, [daemonTargets, daemonSortMode]);
+  }, [daemonTargets, daemonSortMode, daemonGroupFilter]);
+
+  const handleToggleDaemonGroup = async (enable: boolean) => {
+    const targetsToUpdate = displayedDaemonTargets.filter((t) => t.enabled !== enable);
+    if (targetsToUpdate.length === 0) return;
+    try {
+      await Promise.all(
+        targetsToUpdate.map((t) =>
+          invoke("toggle_daemon_target", { id: t.id, enabled: enable })
+        )
+      );
+      const updated = await invoke<WatchTarget[]>("get_daemon_targets");
+      setDaemonTargets(updated);
+      showToast(
+        enable ? "Grupo reanudado" : "Grupo pausado",
+        `${targetsToUpdate.length} regla(s) ${enable ? "activadas" : "pausadas"}.`,
+        "info"
+      );
+    } catch (e: any) {
+      showToast("Error al actualizar grupo", String(e), "error");
+    }
+  };
 
   const persistDaemonOrder = async (nextList: WatchTarget[]) => {
     if (daemonSortMode !== "manual") {
@@ -8269,6 +8304,48 @@ pushRecentSearch(raw);
                   <div style={{ fontSize: "12px", color: "var(--accent-amber)" }}>{daemonMessage}</div>
                 )}
               </div>
+
+              {daemonGroups.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}>
+                  <button
+                    type="button"
+                    className={`dl-status-pill ${daemonGroupFilter === "all" ? "active" : ""}`}
+                    onClick={() => setDaemonGroupFilter("all")}
+                  >
+                    Todos ({daemonTargets.length})
+                  </button>
+                  {daemonGroups.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      className={`dl-status-pill ${daemonGroupFilter === g ? "active" : ""}`}
+                      onClick={() => setDaemonGroupFilter(g)}
+                    >
+                      🏷️ {g} ({daemonTargets.filter((t) => (t.group_tag?.trim() || "") === g).length})
+                    </button>
+                  ))}
+                  {daemonGroupFilter !== "all" && (
+                    <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
+                      <button
+                        type="button"
+                        className="tool-action-btn"
+                        style={{ padding: "4px 10px", fontSize: "11.5px" }}
+                        onClick={() => void handleToggleDaemonGroup(false)}
+                      >
+                        ⏸ Pausar grupo
+                      </button>
+                      <button
+                        type="button"
+                        className="tool-action-btn"
+                        style={{ padding: "4px 10px", fontSize: "11.5px" }}
+                        onClick={() => void handleToggleDaemonGroup(true)}
+                      >
+                        ▶ Reanudar grupo
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {daemonTargets.length === 0 ? (
                 <div style={{ color: "var(--text-muted)", padding: "24px", textAlign: "center", background: "var(--bg-card)", borderRadius: "10px", border: "1px dashed var(--border-color)" }}>

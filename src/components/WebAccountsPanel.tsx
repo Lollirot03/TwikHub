@@ -91,7 +91,25 @@ export function WebAccountsPanel({ showToast }: WebAccountsPanelProps) {
       >
         <ShieldCheck size={16} style={{ color: "#4ade80", flexShrink: 0 }} />
         <span>
-          Las cookies esenciales de sesión se guardan <strong>cifradas con DPAPI de Windows</strong> (nunca en texto plano) y solo se montan en un archivo temporal que se borra al terminar cada descarga.
+          Las cookies esenciales de sesión se guardan <strong>cifradas con DPAPI de Windows</strong> (nunca en texto plano) y solo se montan en un archivo temporal privado que se limpia al terminar y al iniciar la app.
+        </span>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          padding: "9px 12px",
+          borderRadius: "8px",
+          background: "rgba(245, 158, 11, 0.1)",
+          border: "1px solid rgba(245, 158, 11, 0.35)",
+          fontSize: "12px",
+          color: "#fde68a",
+        }}
+      >
+        <span>
+          ⚠️ <strong>Recomendación:</strong> El modo anónimo funciona para la mayoría de descargas públicas. Si conectas una cuenta (especialmente Google/YouTube, Instagram o X), usa una <strong>cuenta secundaria</strong> para evitar avisos o restricciones por actividad automatizada.
         </span>
       </div>
 

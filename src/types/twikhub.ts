@@ -148,6 +148,7 @@ export interface WatchTarget {
   auto_compress_preset?: string;
   youtube_seen_ids?: string[];
   min_duration_secs?: number;
+  group_tag?: string;
 }
 
 export interface LiveM3u8DetectedEvent {

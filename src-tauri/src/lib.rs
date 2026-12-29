@@ -117,6 +117,7 @@ pub(crate) fn graceful_shutdown(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    platforms::tiktok::TempCookieFile::cleanup_stale_files();
     let storage = Arc::new(StorageManager::new());
     let active_twitch_token = services::secrets::resolve_and_migrate_twitch_token(&storage);
     let cfg = storage.load_config();
@@ -179,12 +180,23 @@ pub fn run() {
             // System Tray setup (allows background Daemon 24/7 & Compressor queue)
             use tauri::menu::{Menu, MenuItem};
             use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-            if let (Ok(show_item), Ok(check_daemon_item), Ok(quit_item)) = (
+            if let (
+                Ok(show_item),
+                Ok(check_daemon_item),
+                Ok(pause_all_item),
+                Ok(resume_all_item),
+                Ok(quit_item),
+            ) = (
                 MenuItem::with_id(app, "tray_show", "Abrir TwikHub", true, None::<&str>),
                 MenuItem::with_id(app, "tray_check_daemon", "Comprobar Daemon 24/7 ahora", true, None::<&str>),
+                MenuItem::with_id(app, "tray_pause_all", "Pausar todo el Radar 24/7", true, None::<&str>),
+                MenuItem::with_id(app, "tray_resume_all", "Reanudar todo el Radar 24/7", true, None::<&str>),
                 MenuItem::with_id(app, "tray_quit", "Salir completamente", true, None::<&str>),
             ) {
-                if let Ok(menu) = Menu::with_items(app, &[&show_item, &check_daemon_item, &quit_item]) {
+                if let Ok(menu) = Menu::with_items(
+                    app,
+                    &[&show_item, &check_daemon_item, &pause_all_item, &resume_all_item, &quit_item],
+                ) {
                     let mut builder = TrayIconBuilder::new()
                         .menu(&menu)
                         .tooltip("TwikHub • Daemon 24/7 y Descargas");
@@ -207,6 +219,23 @@ pub fn run() {
                                 tauri::async_runtime::spawn(async move {
                                     let dir = daemon.get_save_dir().await;
                                     daemon.check_all_targets(&dir, Some(&app_c)).await;
+                                });
+                            }
+                            "tray_pause_all" | "tray_resume_all" => {
+                                use tauri::Emitter;
+                                let enable = event.id().as_ref() == "tray_resume_all";
+                                let state = app.state::<AppState>();
+                                let daemon = state.daemon.clone();
+                                let storage = state.storage.clone();
+                                let app_c = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    let updated = daemon.set_all_enabled(enable).await;
+                                    let mut cfg = storage.load_config();
+                                    for t in &mut cfg.daemon_targets {
+                                        t.enabled = enable;
+                                    }
+                                    let _ = storage.save_config(&cfg);
+                                    let _ = app_c.emit("daemon-targets-updated", &updated);
                                 });
                             }
                             "tray_quit" => {
@@ -360,12 +389,15 @@ pub fn run() {
             commands::system::record_app_statistic,
             commands::system::send_windows_notification,
             commands::system::check_disk_space,
+            commands::system::get_system_diagnostics,
             commands::web::update_ytdlp_engine,
+            commands::web::update_gallerydl_engine,
             commands::web::download_selected_web_images,
             commands::web::download_web_subtitles_only,
             commands::web::fetch_web_channel_feed,
             commands::compressor::get_video_encoder_info,
             commands::studio::verify_media_integrity,
+            commands::studio::repair_media_file,
             commands::studio::extract_audio_to_format,
             commands::studio::capture_video_frame_png,
             commands::studio::capture_sharp_thumbnail_png,

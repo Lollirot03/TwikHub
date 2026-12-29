@@ -687,12 +687,38 @@ pub struct TempCookieFile {
 }
 
 impl TempCookieFile {
+    fn private_tmp_dir() -> PathBuf {
+        dirs::data_local_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("TwikHub")
+            .join("tmp")
+    }
+
+    /// Removes any leftover `twikhub_tk_tmp_*.txt` files from previous forced exits.
+    pub fn cleanup_stale_files() {
+        let dirs_to_scan = [Self::private_tmp_dir(), std::env::temp_dir()];
+        for dir in dirs_to_scan {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        if name.starts_with("twikhub_tk_tmp_") && name.ends_with(".txt") {
+                            let _ = std::fs::remove_file(&path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn create(content: &str) -> Result<Self> {
+        let tmp_dir = Self::private_tmp_dir();
+        let _ = std::fs::create_dir_all(&tmp_dir);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let path = std::env::temp_dir().join(format!(
+        let path = tmp_dir.join(format!(
             "twikhub_tk_tmp_{}_{}.txt",
             std::process::id(),
             nanos
@@ -716,6 +742,7 @@ impl Drop for TempCookieFile {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn filters_non_essential_cookies_protects_on_disk_and_cleans_temp_on_error() {
         let dir = std::env::temp_dir().join(format!(

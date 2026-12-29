@@ -335,6 +335,27 @@ export function DaemonEditModal({
             />
           </div>
 
+          {/* Group / Tag */}
+          <div>
+            <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
+              🏷️ Grupo / Etiqueta (Opcional):
+            </label>
+            <input
+              type="text"
+              className="search-input"
+              style={{
+                width: "100%",
+                padding: "7px 10px",
+                background: "var(--bg-secondary)",
+                borderRadius: "6px",
+                border: "1px solid var(--border-color)",
+              }}
+              placeholder="Ej: Principal, Clips, YouTube"
+              value={rule.group_tag || ""}
+              onChange={(e) => onChange({ ...rule, group_tag: e.target.value.trim() || undefined })}
+            />
+          </div>
+
           {/* Discord Webhook */}
           <div>
             <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>

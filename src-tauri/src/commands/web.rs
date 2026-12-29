@@ -327,6 +327,11 @@ pub async fn update_ytdlp_engine(state: State<'_, AppState>) -> Result<String, S
 }
 
 #[tauri::command]
+pub async fn update_gallerydl_engine(state: State<'_, AppState>) -> Result<String, String> {
+    state.web.update_gallerydl().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn download_selected_web_images(
     state: State<'_, AppState>,
     images: Vec<String>,
