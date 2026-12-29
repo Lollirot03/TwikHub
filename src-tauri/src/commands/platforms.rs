@@ -62,37 +62,50 @@ pub async fn get_live_m3u8_links(
     }
 
     if plat == "kick" {
-        let ch = state.kick.get_channel(&clean).await.map_err(|e| e.to_string())?;
+        let (ch_res, videos_res) = tokio::join!(
+            state.kick.get_channel(&clean),
+            state.kick.get_channel_videos(&clean)
+        );
+        let ch = ch_res.map_err(|e| e.to_string())?;
         if !ch.is_live {
             return Err("El canal de Kick está offline".to_string());
         }
         let master_m3u8 = ch.playback_url.clone();
-        let qualities = if let Some(ref pb) = master_m3u8 {
-            state.hls.fetch_qualities(pb).await.unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+
+        let mut dvr_vod_id: Option<String> = None;
+        let mut dvr_master_m3u8: Option<String> = None;
+        if let Ok(videos) = videos_res {
+            if let Some(live_vid) = videos.into_iter().find(|v| v.is_live && v.source_m3u8.is_some()) {
+                dvr_vod_id = live_vid.uuid.clone().or_else(|| Some(live_vid.id.to_string()));
+                dvr_master_m3u8 = live_vid.source_m3u8.clone();
+            }
+        }
+
+        let (qualities, dvr_source_m3u8) = tokio::join!(
+            async {
+                if let Some(ref pb) = master_m3u8 {
+                    state.hls.fetch_qualities(pb).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
+            },
+            async {
+                if let Some(ref dm) = dvr_master_m3u8 {
+                    if let Ok(dquals) = state.hls.fetch_qualities(dm).await {
+                        dquals.first().map(|q| q.url.clone()).or_else(|| Some(dm.clone()))
+                    } else {
+                        Some(dm.clone())
+                    }
+                } else {
+                    None
+                }
+            }
+        );
+
         let source_m3u8 = qualities
             .first()
             .map(|q| q.url.clone())
             .or_else(|| master_m3u8.clone());
-
-        let mut dvr_vod_id: Option<String> = None;
-        let mut dvr_master_m3u8: Option<String> = None;
-        let mut dvr_source_m3u8: Option<String> = None;
-        if let Ok(videos) = state.kick.get_channel_videos(&clean).await {
-            if let Some(live_vid) = videos.into_iter().find(|v| v.is_live && v.source_m3u8.is_some()) {
-                dvr_vod_id = live_vid.uuid.clone().or_else(|| Some(live_vid.id.to_string()));
-                dvr_master_m3u8 = live_vid.source_m3u8.clone();
-                if let Some(ref dm) = dvr_master_m3u8 {
-                    dvr_source_m3u8 = if let Ok(dquals) = state.hls.fetch_qualities(dm).await {
-                        dquals.first().map(|q| q.url.clone()).or_else(|| Some(dm.clone()))
-                    } else {
-                        Some(dm.clone())
-                    };
-                }
-            }
-        }
 
         return Ok(LiveM3u8Links {
             platform: "kick".to_string(),
@@ -107,23 +120,36 @@ pub async fn get_live_m3u8_links(
     }
 
     let tw = state.twitch.lock().clone();
-    let master_m3u8 = tw.get_stream_m3u8(&clean).await.ok();
-    let qualities = if let Some(ref m) = master_m3u8 {
-        state.hls.fetch_qualities(m).await.unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let (master_res, dvr_vod_res, cloudfront_dvr) = tokio::join!(
+        tw.get_stream_m3u8(&clean),
+        tw.get_live_archive_vod_id(&clean),
+        tw.get_live_cloudfront_dvr_m3u8(&clean)
+    );
+    let master_m3u8 = master_res.ok();
+    let dvr_vod_id = dvr_vod_res.ok().flatten();
+
+    let (qualities, dvr_master_m3u8) = tokio::join!(
+        async {
+            if let Some(ref m) = master_m3u8 {
+                state.hls.fetch_qualities(m).await.unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        },
+        async {
+            if let Some(ref vid) = dvr_vod_id {
+                tw.get_vod_m3u8(vid).await.ok()
+            } else {
+                None
+            }
+        }
+    );
+
     let source_m3u8 = qualities
         .first()
         .map(|q| q.url.clone())
         .or_else(|| master_m3u8.clone());
 
-    let dvr_vod_id = tw.get_live_archive_vod_id(&clean).await.ok().flatten();
-    let dvr_master_m3u8 = if let Some(ref vid) = dvr_vod_id {
-        tw.get_vod_m3u8(vid).await.ok()
-    } else {
-        None
-    };
     let mut dvr_source_m3u8 = if let Some(ref dm) = dvr_master_m3u8 {
         if let Ok(dquals) = state.hls.fetch_qualities(dm).await {
             dquals.first().map(|q| q.url.clone()).or_else(|| Some(dm.clone()))
@@ -134,7 +160,7 @@ pub async fn get_live_m3u8_links(
         None
     };
     if dvr_source_m3u8.is_none() {
-        dvr_source_m3u8 = tw.get_live_cloudfront_dvr_m3u8(&clean).await;
+        dvr_source_m3u8 = cloudfront_dvr;
     }
 
     if master_m3u8.is_none() && dvr_master_m3u8.is_none() && dvr_source_m3u8.is_none() {

@@ -37,6 +37,10 @@ pub async fn update_daemon_target(target: WatchTarget, state: State<'_, AppState
         existing.output_format = target.output_format;
         existing.stable_sync = target.stable_sync;
         existing.record_mode = target.record_mode;
+        existing.auto_organize_by_category = target.auto_organize_by_category;
+        existing.auto_transcribe_srt = target.auto_transcribe_srt;
+        existing.auto_compress_preset = target.auto_compress_preset;
+        existing.min_duration_secs = target.min_duration_secs;
     } else if !found {
         return Err("Regla de vigilancia no encontrada".to_string());
     }
@@ -102,7 +106,30 @@ pub async fn check_daemon_targets_now(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<Vec<WatchTarget>, String> {
+    state.daemon.reset_youtube_poll_cooldowns();
     let save_dir = state.daemon.get_save_dir().await;
     Ok(state.daemon.check_all_targets(&save_dir, Some(&app)).await)
+}
+
+#[tauri::command]
+pub async fn reorder_daemon_targets(
+    ordered_ids: Vec<String>,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<Vec<WatchTarget>, String> {
+    let reordered = state.daemon.reorder_targets(&ordered_ids).await;
+    let mut cfg = state.storage.load_config();
+    let mut remaining = std::mem::take(&mut cfg.daemon_targets);
+    let mut next_cfg_targets = Vec::with_capacity(remaining.len());
+    for id in &ordered_ids {
+        if let Some(pos) = remaining.iter().position(|item| &item.id == id) {
+            next_cfg_targets.push(remaining.remove(pos));
+        }
+    }
+    next_cfg_targets.extend(remaining);
+    cfg.daemon_targets = next_cfg_targets;
+    state.storage.save_config(&cfg).map_err(|e| e.to_string())?;
+    let _ = app.emit("daemon-targets-updated", &reordered);
+    Ok(reordered)
 }
 

@@ -4,11 +4,15 @@ import { listen } from "@tauri-apps/api/event";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpCircle,
   BarChart3,
   ChevronDown,
+  ChevronsUp,
   Crown,
   FolderOpen,
+  GripVertical,
   KeyRound,
   Minimize2,
   MoreHorizontal,
@@ -502,7 +506,7 @@ export default function App() {
   // 24/7 Daemon Watch Rules
   const [daemonTargets, setDaemonTargets] = useState<WatchTarget[]>([]);
   const [newRuleChannel, setNewRuleChannel] = useState("");
-  const [newRulePlatform, setNewRulePlatform] = useState<"twitch" | "kick" | "tiktok">("twitch");
+  const [newRulePlatform, setNewRulePlatform] = useState<"twitch" | "kick" | "tiktok" | "youtube">("twitch");
   const [newRuleQuality, setNewRuleQuality] = useState("source");
   const [newRuleGame, setNewRuleGame] = useState("");
   const [newRuleTitleFilter, setNewRuleTitleFilter] = useState("");
@@ -514,10 +518,20 @@ export default function App() {
   const [newRuleTemplate, setNewRuleTemplate] = useState("");
   const [newRuleWebhook, setNewRuleWebhook] = useState("");
   const [newRuleSaveDir, setNewRuleSaveDir] = useState("");
+  const [newRuleMinDurationSecs, setNewRuleMinDurationSecs] = useState<number>(180);
   const [daemonMessage, setDaemonMessage] = useState<string | null>(null);
   const [daemonChecking, setDaemonChecking] = useState(false);
   const [daemonAdvancedOpen, setDaemonAdvancedOpen] = useState(false);
   const [editingDaemonRule, setEditingDaemonRule] = useState<WatchTarget | null>(null);
+  const [daemonSortMode, setDaemonSortMode] = useState<"manual" | "active_first">(() => {
+    try {
+      return localStorage.getItem("twikhub_daemon_sort_mode") === "active_first" ? "active_first" : "manual";
+    } catch {
+      return "manual";
+    }
+  });
+  const [draggingDaemonId, setDraggingDaemonId] = useState<string | null>(null);
+  const [dragOverDaemonId, setDragOverDaemonId] = useState<string | null>(null);
   const [tiktokConnected, setTiktokConnected] = useState(false);
   const [detectedM3u8History, setDetectedM3u8History] = useState<LiveM3u8DetectedEvent[]>(() => {
     try {
@@ -1861,18 +1875,47 @@ path: dir,
           isHls = true;
         } else {
           const channelLogin = entry.rawItem?.login || entry.rawItem?.name || entry.id;
-          const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
-            platform: "twitch",
-            channel: channelLogin,
-          }).catch(() => null);
-          if (liveLinks) {
-            quals = liveLinks.qualities || [];
-            resolvedDvrUrl = liveLinks.dvr_source_m3u8 || liveLinks.dvr_master_m3u8 || null;
-          }
+          quals = await invoke<StreamQuality[]>("get_twitch_qualities", {
+            login: channelLogin,
+          }).catch(() => []);
           if (quals.length === 0) {
-            quals = await invoke<StreamQuality[]>("get_twitch_qualities", {
-              login: channelLogin,
-            });
+            const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
+              platform: "twitch",
+              channel: channelLogin,
+            }).catch(() => null);
+            if (liveLinks) {
+              quals = liveLinks.qualities || [];
+              resolvedDvrUrl = liveLinks.dvr_source_m3u8 || liveLinks.dvr_master_m3u8 || null;
+            }
+          } else {
+            // Resolver DVR en segundo plano para que el directo arranque al instante
+            void invoke<LiveM3u8Links>("get_live_m3u8_links", {
+              platform: "twitch",
+              channel: channelLogin,
+            })
+              .then((liveLinks) => {
+                if (reqId !== nativePlayerReqIdRef.current) return;
+                const dvrUrl = liveLinks?.dvr_source_m3u8 || liveLinks?.dvr_master_m3u8 || null;
+                if (!dvrUrl) return;
+                setNativePlayer((prev) => {
+                  if (!prev || prev.entry.id !== entry.id) return prev;
+                  if (prev.qualities.some((q) => q.url === dvrUrl || q.resolution === "DVR")) return prev;
+                  return {
+                    ...prev,
+                    qualities: [
+                      {
+                        name: "⏪ DVR Completo (Desde inicio)",
+                        resolution: "DVR",
+                        url: dvrUrl,
+                        bandwidth: 0,
+                        fps: 0,
+                      },
+                      ...prev.qualities,
+                    ],
+                  };
+                });
+              })
+              .catch(() => {});
           }
           isHls = true;
         }
@@ -1931,18 +1974,47 @@ path: dir,
           isHls = true;
         } else {
           const channelSlug = entry.rawItem?.login || entry.rawItem?.name || entry.id;
-          const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
-            platform: "kick",
-            channel: channelSlug,
-          }).catch(() => null);
-          if (liveLinks) {
-            quals = liveLinks.qualities || [];
-            resolvedDvrUrl = liveLinks.dvr_source_m3u8 || liveLinks.dvr_master_m3u8 || null;
-          }
+          quals = await invoke<StreamQuality[]>("get_kick_qualities", {
+            slug: channelSlug,
+          }).catch(() => []);
           if (quals.length === 0) {
-            quals = await invoke<StreamQuality[]>("get_kick_qualities", {
-              slug: channelSlug,
-            });
+            const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
+              platform: "kick",
+              channel: channelSlug,
+            }).catch(() => null);
+            if (liveLinks) {
+              quals = liveLinks.qualities || [];
+              resolvedDvrUrl = liveLinks.dvr_source_m3u8 || liveLinks.dvr_master_m3u8 || null;
+            }
+          } else {
+            // Resolver DVR en segundo plano para que el directo arranque al instante
+            void invoke<LiveM3u8Links>("get_live_m3u8_links", {
+              platform: "kick",
+              channel: channelSlug,
+            })
+              .then((liveLinks) => {
+                if (reqId !== nativePlayerReqIdRef.current) return;
+                const dvrUrl = liveLinks?.dvr_source_m3u8 || liveLinks?.dvr_master_m3u8 || null;
+                if (!dvrUrl) return;
+                setNativePlayer((prev) => {
+                  if (!prev || prev.entry.id !== entry.id) return prev;
+                  if (prev.qualities.some((q) => q.url === dvrUrl || q.resolution === "DVR")) return prev;
+                  return {
+                    ...prev,
+                    qualities: [
+                      {
+                        name: "⏪ DVR Completo (Desde inicio)",
+                        resolution: "DVR",
+                        url: dvrUrl,
+                        bandwidth: 0,
+                        fps: 0,
+                      },
+                      ...prev.qualities,
+                    ],
+                  };
+                });
+              })
+              .catch(() => {});
           }
           isHls = true;
         }
@@ -1979,7 +2051,7 @@ path: dir,
       const sortedQuals = resolvedDvrUrl
         ? [quals[0], ...sortQualitiesDesc(quals.slice(1))]
         : sortQualitiesDesc(quals);
-      const bestUrl = resolvedDvrUrl || pickBestQualityUrl(sortedQuals);
+      const bestUrl = pickBestQualityUrl(sortedQuals) || resolvedDvrUrl || "";
 
       setNativePlayer((prev) =>
 prev
@@ -2949,11 +3021,18 @@ payload.is_finished &&
     }>("daemon-auto-compress", (event) => {
       const p = event.payload;
       if (!p?.file_path) return;
-      enqueueCompressItem({
-        title: p.title || p.file_path.split(/[\\/]/).pop() || "Grabación Radar",
-        file_path: p.file_path,
-      });
-      showToast("Auto-Compresión Radar", `${p.title} enviado al Compresor`, "info");
+      const req = p.preset ? buildQuickCompressRequest(p.preset as QuickPresetId) : undefined;
+      enqueueCompressItem(
+        {
+          title: p.title || p.file_path.split(/[\\/]/).pop() || "Grabación Radar",
+          file_path: p.file_path,
+        },
+        req
+      );
+      setTimeout(() => {
+        void handleStartCompressQueue();
+      }, 150);
+      showToast("Auto-Compresión Radar", `${p.title} enviado e iniciado en el Compresor`, "info");
     });
 
     return () => {
@@ -3749,11 +3828,25 @@ payload.is_finished &&
   // Daemon 24/7 Watch Rules Handlers
   const handleAddDaemonRule = async () => {
     let cleanChannel = newRuleChannel.trim();
-    if (cleanChannel.includes("tiktok.com/") || cleanChannel.includes("@")) {
-      const atMatch = cleanChannel.match(/@([a-zA-Z0-9_.-]+)/);
-      if (atMatch?.[1]) cleanChannel = atMatch[1];
+    if (newRulePlatform === "youtube") {
+      const ucMatch = cleanChannel.match(/youtube\.com\/channel\/(UC[a-zA-Z0-9_-]{20,28})/i);
+      if (ucMatch?.[1]) {
+        cleanChannel = ucMatch[1];
+      } else if (cleanChannel.includes("youtube.com/") || cleanChannel.includes("@")) {
+        const atMatch = cleanChannel.match(/@([a-zA-Z0-9_.-]+)/);
+        if (atMatch?.[1]) {
+          cleanChannel = `@${atMatch[1]}`;
+        } else {
+          cleanChannel = cleanChannel.replace(/\/(videos|shorts|streams|featured|about).*$/i, "").trim();
+        }
+      }
+    } else {
+      if (cleanChannel.includes("tiktok.com/") || cleanChannel.includes("@")) {
+        const atMatch = cleanChannel.match(/@([a-zA-Z0-9_.-]+)/);
+        if (atMatch?.[1]) cleanChannel = atMatch[1];
+      }
+      cleanChannel = cleanChannel.replace(/^@/, "").toLowerCase();
     }
-    cleanChannel = cleanChannel.replace(/^@/, "").toLowerCase();
     if (!cleanChannel) {
       setDaemonMessage("Introduce el nombre del canal a vigilar");
       return;
@@ -3785,6 +3878,10 @@ payload.is_finished &&
       stable_sync: newRuleStableSync,
       use_filename_template: newRuleUseTemplate,
       filename_template: newRuleTemplate.trim() || undefined,
+      min_duration_secs:
+        newRulePlatform === "youtube" && newRuleMinDurationSecs > 0
+          ? newRuleMinDurationSecs
+          : undefined,
     };
 
     try {
@@ -3948,6 +4045,76 @@ platform: sourcePlatform,
     } finally {
       setDaemonChecking(false);
     }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("twikhub_daemon_sort_mode", daemonSortMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [daemonSortMode]);
+
+  const displayedDaemonTargets = useMemo(() => {
+    if (daemonSortMode === "manual") return daemonTargets;
+    const rank = (t: WatchTarget): number => {
+      if (t.is_recording) return 0;
+      const st = (t.last_status || "").toLowerCase();
+      if (st.includes("directo")) return 1;
+      if (t.enabled) return 2;
+      return 3;
+    };
+    return daemonTargets
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const ra = rank(a.item);
+        const rb = rank(b.item);
+        return ra !== rb ? ra - rb : a.idx - b.idx;
+      })
+      .map((entry) => entry.item);
+  }, [daemonTargets, daemonSortMode]);
+
+  const persistDaemonOrder = async (nextList: WatchTarget[]) => {
+    if (daemonSortMode !== "manual") {
+      setDaemonSortMode("manual");
+    }
+    setDaemonTargets(nextList);
+    try {
+      const updated = await invoke<WatchTarget[]>("reorder_daemon_targets", {
+        orderedIds: nextList.map((t) => t.id),
+      });
+      setDaemonTargets(updated);
+    } catch (e: any) {
+      showToast("Error al ordenar", String(e), "error");
+    }
+  };
+
+  const moveDaemonTarget = async (id: string, dir: "up" | "down" | "top") => {
+    const base = [...displayedDaemonTargets];
+    const idx = base.findIndex((t) => t.id === id);
+    if (idx < 0) return;
+    if (dir === "up" && idx > 0) {
+      [base[idx - 1], base[idx]] = [base[idx], base[idx - 1]];
+    } else if (dir === "down" && idx < base.length - 1) {
+      [base[idx], base[idx + 1]] = [base[idx + 1], base[idx]];
+    } else if (dir === "top" && idx > 0) {
+      const [item] = base.splice(idx, 1);
+      base.unshift(item);
+    } else {
+      return;
+    }
+    await persistDaemonOrder(base);
+  };
+
+  const dropDaemonTargetOn = async (sourceId: string, targetId: string) => {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const base = [...displayedDaemonTargets];
+    const fromIdx = base.findIndex((t) => t.id === sourceId);
+    const toIdx = base.findIndex((t) => t.id === targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = base.splice(fromIdx, 1);
+    base.splice(toIdx, 0, moved);
+    await persistDaemonOrder(base);
   };
 
   // Web Media Extraction & Advanced Modal (matching image 6)
@@ -7819,6 +7986,16 @@ pushRecentSearch(raw);
                     </button>
                   )}
                   <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Radar cada 25s</span>
+                  <select
+                    className="platform-select"
+                    style={{ padding: "5px 9px", fontSize: "12px" }}
+                    value={daemonSortMode}
+                    onChange={(e) => setDaemonSortMode(e.target.value as "manual" | "active_first")}
+                    title="Orden de las tarjetas en Radar 24/7"
+                  >
+                    <option value="manual">Orden: Manual</option>
+                    <option value="active_first">Orden: Grabando primero</option>
+                  </select>
                   <button
                     className="tool-action-btn"
                     disabled={daemonChecking}
@@ -7838,7 +8015,11 @@ pushRecentSearch(raw);
                     type="text"
                     className="search-input"
                     style={{ flex: 2, minWidth: "170px", padding: "7px 10px", background: "var(--bg-secondary)", borderRadius: "6px", border: "1px solid var(--border-color)" }}
-            placeholder="+ Añadir canal a vigilancia (ej. ibai, girlofnox...)"
+                    placeholder={
+                      newRulePlatform === "youtube"
+                        ? "+ Añadir canal de YouTube (ej. @SunnyASMR, URL o UC...)"
+                        : "+ Añadir canal a vigilancia (ej. ibai, girlofnox...)"
+                    }
                     value={newRuleChannel}
                     onChange={(e) => setNewRuleChannel(e.target.value)}
                     onKeyDown={(e) => {
@@ -7854,6 +8035,7 @@ pushRecentSearch(raw);
                     <option value="twitch">Twitch</option>
                     <option value="kick">Kick</option>
                     <option value="tiktok">TikTok Live</option>
+                    <option value="youtube">YouTube (Videos)</option>
                   </select>
                   <select
                     className="platform-select"
@@ -7883,33 +8065,87 @@ pushRecentSearch(raw);
                 </div>
 
                 {daemonAdvancedOpen && (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px", paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px", paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "6px 10px",
+                        borderRadius: "6px",
+                        fontSize: "12px",
+                        background:
+                          newRulePlatform === "youtube"
+                            ? "rgba(239, 68, 68, 0.1)"
+                            : "rgba(145, 70, 255, 0.1)",
+                        border:
+                          newRulePlatform === "youtube"
+                            ? "1px solid rgba(239, 68, 68, 0.35)"
+                            : "1px solid rgba(145, 70, 255, 0.3)",
+                        color: "var(--text-main)",
+                      }}
+                    >
+                      <span>
+                        {newRulePlatform === "youtube"
+                          ? "📺 Configurando YouTube (Videos nuevos): comprueba el feed RSS cada 5 min y descarga solo los nuevos."
+                          : `🔴 Configurando Stream en vivo (${newRulePlatform.toUpperCase()}): vigila cada 25s y graba en cuanto inicia directo.`}
+                      </span>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎯 Modo al Iniciar Directo:</label>
+                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                        {newRulePlatform === "youtube" ? "🎯 Al detectar video nuevo:" : "🎯 Modo al Iniciar Directo:"}
+                      </label>
                       <select
                         className="platform-select"
                         style={{ width: "100%", padding: "6px 8px" }}
-                        value={newRuleRecordMode}
+                        value={newRulePlatform === "youtube" && newRuleRecordMode === "dvr_from_start" ? "live" : newRuleRecordMode}
                         onChange={(e) => setNewRuleRecordMode(e.target.value as "live" | "dvr_from_start" | "notify_only")}
                       >
-                        <option value="live">🔴 Grabar Live (Normal)</option>
-                        <option value="dvr_from_start">⏪ Grabar desde Minuto 0 (DVR + fallback)</option>
-                        <option value="notify_only">🔔 Solo Notificar y Dar M3U8</option>
+                        <option value="live">
+                          {newRulePlatform === "youtube" ? "📺 Descargar video automáticamente" : "🔴 Grabar Live (Normal)"}
+                        </option>
+                        {newRulePlatform !== "youtube" && (
+                          <option value="dvr_from_start">⏪ Grabar desde Minuto 0 (DVR + fallback)</option>
+                        )}
+                        <option value="notify_only">
+                          {newRulePlatform === "youtube" ? "🔔 Solo Notificar (sin descargar)" : "🔔 Solo Notificar y Dar M3U8"}
+                        </option>
                       </select>
                     </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>📺 Anuncios (Ads):</label>
-                      <select
-                        className="platform-select"
-                        style={{ width: "100%", padding: "6px 8px" }}
-                        value={newRuleAdHandling}
-                        onChange={(e) => setNewRuleAdHandling(e.target.value as "global" | "skip" | "keep")}
-                      >
-                        <option value="global">Usar ajuste global</option>
-                        <option value="skip">✂️ Ad-Skip (Saltar anuncios)</option>
-                        <option value="keep">📺 Pantalla Alt. / Conservar todo</option>
-                      </select>
-                    </div>
+                    {newRulePlatform === "youtube" ? (
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>⏱️ Duración mínima (YouTube):</label>
+                        <select
+                          className="platform-select"
+                          style={{ width: "100%", padding: "6px 8px" }}
+                          value={newRuleMinDurationSecs}
+                          onChange={(e) => setNewRuleMinDurationSecs(parseInt(e.target.value, 10) || 0)}
+                        >
+                          <option value={0}>Sin límite (Incluir Shorts)</option>
+                          <option value={60}>≥ 1 minuto</option>
+                          <option value={180}>≥ 3 minutos (Omitir Shorts)</option>
+                          <option value={300}>≥ 5 minutos</option>
+                          <option value={600}>≥ 10 minutos</option>
+                          <option value={1800}>≥ 30 minutos</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>📺 Anuncios (Ads):</label>
+                        <select
+                          className="platform-select"
+                          style={{ width: "100%", padding: "6px 8px" }}
+                          value={newRuleAdHandling}
+                          onChange={(e) => setNewRuleAdHandling(e.target.value as "global" | "skip" | "keep")}
+                        >
+                          <option value="global">Usar ajuste global</option>
+                          <option value="skip">✂️ Ad-Skip (Saltar anuncios)</option>
+                          <option value="keep">📺 Pantalla Alt. / Conservar todo</option>
+                        </select>
+                      </div>
+                    )}
                     <div>
                       <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎬 Formato de salida:</label>
                       <select
@@ -7918,36 +8154,44 @@ pushRecentSearch(raw);
                         value={newRuleFormat}
                         onChange={(e) => setNewRuleFormat(e.target.value as "global" | OutputFormatOption)}
                       >
-                        <option value="global">Usar formato global</option>
+                        <option value="global">{newRulePlatform === "youtube" ? "MP4 (Por defecto)" : "Usar formato global"}</option>
                         <option value="mp4">MP4 (+faststart)</option>
                         <option value="mov">MOV (QuickTime Copy)</option>
-                        <option value="mov_pcm">MOV Edición Pro (PCM 16-bit)</option>
-                        <option value="mov_pcm24">MOV Edición Studio (PCM 24-bit)</option>
+                        {newRulePlatform !== "youtube" && (
+                          <>
+                            <option value="mov_pcm">MOV Edición Pro (PCM 16-bit)</option>
+                            <option value="mov_pcm24">MOV Edición Studio (PCM 24-bit)</option>
+                          </>
+                        )}
                         <option value="mkv">MKV</option>
-                        <option value="ts">TS</option>
+                        {newRulePlatform !== "youtube" && <option value="ts">TS</option>}
                       </select>
                     </div>
-                    <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: "4px" }}>
-                      <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--text-main)", cursor: "pointer" }}>
+                    {newRulePlatform !== "youtube" && (
+                      <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: "4px" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--text-main)", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={newRuleStableSync}
+                            onChange={(e) => setNewRuleStableSync(e.target.checked)}
+                          />
+                          <span>🛡️ Modo edición estable (CFR)</span>
+                        </label>
+                      </div>
+                    )}
+                    {newRulePlatform !== "youtube" && (
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎮 Juego / Filtro (Opcional):</label>
                         <input
-                          type="checkbox"
-                          checked={newRuleStableSync}
-                          onChange={(e) => setNewRuleStableSync(e.target.checked)}
+                          type="text"
+                          className="search-input"
+                          style={{ width: "100%", padding: "6px 10px", background: "var(--bg-secondary)", borderRadius: "6px", border: "1px solid var(--border-color)" }}
+                          placeholder="Grabar solo si juega a..."
+                          value={newRuleGame}
+                          onChange={(e) => setNewRuleGame(e.target.value)}
                         />
-                        <span>🛡️ Modo edición estable (CFR)</span>
-                      </label>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🎮 Juego / Filtro (Opcional):</label>
-                      <input
-                        type="text"
-                        className="search-input"
-                        style={{ width: "100%", padding: "6px 10px", background: "var(--bg-secondary)", borderRadius: "6px", border: "1px solid var(--border-color)" }}
-                placeholder="Grabar solo si juega a..."
-                        value={newRuleGame}
-                        onChange={(e) => setNewRuleGame(e.target.value)}
-                      />
-                    </div>
+                      </div>
+                    )}
                     <div>
                       <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>🔍 Filtro de Título / Palabras:</label>
                       <input
@@ -8018,6 +8262,7 @@ pushRecentSearch(raw);
                       </div>
                     </div>
                   </div>
+                  </div>
                 )}
 
                 {daemonMessage && (
@@ -8031,7 +8276,7 @@ pushRecentSearch(raw);
                 </div>
               ) : (
                 <div className="daemon-rules-grid">
-                  {daemonTargets.map((target) => {
+                  {displayedDaemonTargets.map((target, targetIdx) => {
                     const liveProg = target.is_recording ? daemonProgressMap[target.id] : undefined;
                     const progStatus = liveProg?.status?.trim() || "";
                     const progLower = progStatus.toLowerCase();
@@ -8056,9 +8301,69 @@ pushRecentSearch(raw);
                     const activeStatusLabel = target.is_recording
                       ? progStatus || target.last_status || "🔴 En directo • Grabando emisión"
                       : target.last_status || (target.enabled ? "Vigilando canal en segundo plano..." : "Pausado por el usuario");
+                    const isDragTarget = dragOverDaemonId === target.id && draggingDaemonId !== target.id;
                     return (
-                    <div key={target.id} className={`daemon-rule-card ${target.is_recording ? (isPostProcessing ? "processing" : "recording") : ""}`}>
-                      {/* Left: Live / Channel Thumbnail Preview */}
+                    <div
+                      key={target.id}
+                      draggable
+                      onDragStart={(e) => {
+                        const el = e.target as HTMLElement | null;
+                        if (el?.closest("button, select, input, a")) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDraggingDaemonId(target.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", target.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!draggingDaemonId || draggingDaemonId === target.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (dragOverDaemonId !== target.id) {
+                          setDragOverDaemonId(target.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverDaemonId === target.id) {
+                          setDragOverDaemonId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const srcId = draggingDaemonId || e.dataTransfer.getData("text/plain");
+                        setDraggingDaemonId(null);
+                        setDragOverDaemonId(null);
+                        if (srcId && srcId !== target.id) {
+                          void dropDaemonTargetOn(srcId, target.id);
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDraggingDaemonId(null);
+                        setDragOverDaemonId(null);
+                      }}
+                      className={`daemon-rule-card ${target.is_recording ? (isPostProcessing ? "processing" : "recording") : ""}`}
+                      style={{
+                        opacity: draggingDaemonId === target.id ? 0.55 : 1,
+                        outline: isDragTarget ? "2px dashed var(--accent-theme)" : undefined,
+                        outlineOffset: isDragTarget ? "2px" : undefined,
+                      }}
+                    >
+                      {/* Left: Drag Handle + Live / Channel Thumbnail Preview */}
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <div
+                          title="Arrastra para reordenar esta tarjeta"
+                          style={{
+                            cursor: "grab",
+                            color: "var(--text-muted)",
+                            display: "flex",
+                            alignItems: "center",
+                            padding: "8px 2px",
+                            opacity: 0.7,
+                          }}
+                        >
+                          <GripVertical size={16} />
+                        </div>
                       <div className="daemon-thumb-col">
                         <div className="daemon-thumb-fallback">
                           <span style={{ fontSize: "20px" }}>📡</span>
@@ -8115,6 +8420,7 @@ pushRecentSearch(raw);
                             👁️ {target.viewer_count.toLocaleString()}
                           </span>
                         ) : null}
+                      </div>
                       </div>
 
                       {/* Middle: Status, Stream Info & Configuration */}
@@ -8330,6 +8636,45 @@ pushRecentSearch(raw);
                                 <Edit3 size={14} />
                                 <span>Editar regla</span>
                               </button>
+                              {targetIdx > 0 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="row-overflow-item"
+                                    onClick={() => {
+                                      setOpenRowMenuKey(null);
+                                      void moveDaemonTarget(target.id, "top");
+                                    }}
+                                  >
+                                    <ChevronsUp size={14} />
+                                    <span>Mover al inicio</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="row-overflow-item"
+                                    onClick={() => {
+                                      setOpenRowMenuKey(null);
+                                      void moveDaemonTarget(target.id, "up");
+                                    }}
+                                  >
+                                    <ArrowUp size={14} />
+                                    <span>Subir</span>
+                                  </button>
+                                </>
+                              )}
+                              {targetIdx < displayedDaemonTargets.length - 1 && (
+                                <button
+                                  type="button"
+                                  className="row-overflow-item"
+                                  onClick={() => {
+                                    setOpenRowMenuKey(null);
+                                    void moveDaemonTarget(target.id, "down");
+                                  }}
+                                >
+                                  <ArrowDown size={14} />
+                                  <span>Bajar</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="row-overflow-item"

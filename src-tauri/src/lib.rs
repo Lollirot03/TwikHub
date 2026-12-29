@@ -299,6 +299,7 @@ pub fn run() {
             commands::daemon::stop_and_save_daemon_target,
             commands::daemon::cancel_daemon_target,
             commands::daemon::check_daemon_targets_now,
+            commands::daemon::reorder_daemon_targets,
             commands::studio::export_vertical_video,
             commands::downloads::start_download,
             commands::downloads::stop_and_save_download,

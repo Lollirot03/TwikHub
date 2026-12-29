@@ -20,6 +20,7 @@ export function DaemonEditModal({
   onClose,
 }: DaemonEditModalProps) {
   if (!rule) return null;
+  const isYoutube = rule.platform === "youtube";
 
   return (
     <div className="video-preview-modal-backdrop" onClick={onClose}>
@@ -77,10 +78,26 @@ export function DaemonEditModal({
             />
           </label>
 
+          <div
+            style={{
+              padding: "7px 11px",
+              borderRadius: "8px",
+              fontSize: "12px",
+              fontWeight: 600,
+              background: isYoutube ? "rgba(239, 68, 68, 0.1)" : "rgba(145, 70, 255, 0.1)",
+              border: isYoutube ? "1px solid rgba(239, 68, 68, 0.35)" : "1px solid rgba(145, 70, 255, 0.3)",
+              color: "var(--text-main)",
+            }}
+          >
+            {isYoutube
+              ? "📺 Modo YouTube (Videos nuevos): vigila el feed RSS cada 5 min y descarga con yt-dlp."
+              : `🔴 Modo Stream en vivo (${rule.platform.toUpperCase()}): vigila cada 25s y graba en directo.`}
+          </div>
+
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1.2fr", gap: "10px" }}>
             <div>
               <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
-                Canal:
+                {isYoutube ? "Canal de YouTube (@handle, URL o UC...):" : "Canal:"}
               </label>
               <input
                 type="text"
@@ -109,6 +126,7 @@ export function DaemonEditModal({
                 <option value="twitch">Twitch</option>
                 <option value="kick">Kick</option>
                 <option value="tiktok">TikTok Live</option>
+                <option value="youtube">YouTube (Videos)</option>
               </select>
             </div>
             <div>
@@ -134,12 +152,12 @@ export function DaemonEditModal({
           {/* Record Mode: Live vs DVR from 0 vs Notify Only + M3U8 */}
           <div>
             <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
-              🎯 Modo al Iniciar Directo:
+              {isYoutube ? "🎯 Acción al Detectar Video Nuevo:" : "🎯 Modo al Iniciar Directo:"}
             </label>
             <select
               className="platform-select"
               style={{ width: "100%", padding: "7px 8px" }}
-              value={rule.record_mode || "live"}
+              value={isYoutube && rule.record_mode === "dvr_from_start" ? "live" : rule.record_mode || "live"}
               onChange={(e) =>
                 onChange({
                   ...rule,
@@ -147,12 +165,22 @@ export function DaemonEditModal({
                 })
               }
             >
-              <option value="live">🔴 Grabar Live en directo (Normal)</option>
-              <option value="dvr_from_start">⏪ Grabar desde Minuto 0 (M3U8 DVR + fallback automático a Live)</option>
-              <option value="notify_only">🔔 Solo Notificar y Entregar M3U8 (sin descargar automático)</option>
+              <option value="live">
+                {isYoutube ? "📺 Descargar video automáticamente (yt-dlp)" : "🔴 Grabar Live en directo (Normal)"}
+              </option>
+              {!isYoutube && (
+                <option value="dvr_from_start">⏪ Grabar desde Minuto 0 (M3U8 DVR + fallback automático a Live)</option>
+              )}
+              <option value="notify_only">
+                {isYoutube ? "🔔 Solo Notificar (sin descargar automático)" : "🔔 Solo Notificar y Entregar M3U8 (sin descargar automático)"}
+              </option>
             </select>
             <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
-              {rule.record_mode === "dvr_from_start"
+              {isYoutube
+                ? rule.record_mode === "notify_only"
+                  ? "Envía notificación/Discord cuando el canal publique un video nuevo, sin descargarlo."
+                  : "Descarga automáticamente cada video nuevo que aparezca en el RSS del canal."
+                : rule.record_mode === "dvr_from_start"
                 ? "Intenta descargar desde el segmento 0 del VOD en curso (index-dvr.m3u8). Si el streamer desactivó VODs, graba el live normal."
                 : rule.record_mode === "notify_only"
                 ? "No descarga nada automáticamente: envía notificación y guarda el M3U8 (Source + DVR) en el panel para que lo copies o descargues."
@@ -160,29 +188,53 @@ export function DaemonEditModal({
             </div>
           </div>
 
-          {/* Ad Handling (Ads) + Format */}
+          {/* Min Duration (YouTube) or Ad Handling (Streams) + Format */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-            <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
-                📺 Manejo de Anuncios (Ads):
-              </label>
-              <select
-                className="platform-select"
-                style={{ width: "100%", padding: "7px 8px" }}
-                value={rule.ad_handling || "global"}
-                onChange={(e) =>
-                  onChange({ ...rule, ad_handling: e.target.value as "global" | "skip" | "keep" })
-                }
-              >
-                <option value="global">Usar ajuste global</option>
-                <option value="skip">✂️ Ad-Skip (Saltar anuncios)</option>
-                <option value="keep">📺 Pantalla Alt. / Conservar todo</option>
-              </select>
-            </div>
+            {isYoutube ? (
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                  ⏱️ Duración mínima del video:
+                </label>
+                <select
+                  className="platform-select"
+                  style={{ width: "100%", padding: "7px 8px" }}
+                  value={rule.min_duration_secs ?? 0}
+                  onChange={(e) => {
+                    const secs = parseInt(e.target.value, 10) || 0;
+                    onChange({ ...rule, min_duration_secs: secs > 0 ? secs : undefined });
+                  }}
+                >
+                  <option value={0}>Sin límite (Incluir Shorts)</option>
+                  <option value={60}>≥ 1 minuto</option>
+                  <option value={180}>≥ 3 minutos (Omitir Shorts)</option>
+                  <option value={300}>≥ 5 minutos</option>
+                  <option value={600}>≥ 10 minutos</option>
+                  <option value={1800}>≥ 30 minutos</option>
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                  📺 Manejo de Anuncios (Ads):
+                </label>
+                <select
+                  className="platform-select"
+                  style={{ width: "100%", padding: "7px 8px" }}
+                  value={rule.ad_handling || "global"}
+                  onChange={(e) =>
+                    onChange({ ...rule, ad_handling: e.target.value as "global" | "skip" | "keep" })
+                  }
+                >
+                  <option value="global">Usar ajuste global</option>
+                  <option value="skip">✂️ Ad-Skip (Saltar anuncios)</option>
+                  <option value="keep">📺 Pantalla Alt. / Conservar todo</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
-                🎬 Formato de Grabación:
+                {isYoutube ? "🎬 Formato de Descarga:" : "🎬 Formato de Grabación:"}
               </label>
               <select
                 className="platform-select"
@@ -192,27 +244,34 @@ export function DaemonEditModal({
                   onChange({ ...rule, output_format: e.target.value as "global" | OutputFormatOption })
                 }
               >
-                <option value="global">Usar formato global (Ajustes)</option>
+                <option value="global">{isYoutube ? "MP4 (Por defecto)" : "Usar formato global (Ajustes)"}</option>
                 <option value="mp4">MP4 (Rápido • Copy)</option>
                 <option value="mov">MOV (QuickTime • Rápido Copy)</option>
-                <option value="mov_pcm">MOV (Audio PCM 16-bit • Máx. compatibilidad)</option>
-                <option value="mov_pcm24">MOV (Audio PCM 24-bit • Legado)</option>
+                {!isYoutube && (
+                  <>
+                    <option value="mov_pcm">MOV (Audio PCM 16-bit • Máx. compatibilidad)</option>
+                    <option value="mov_pcm24">MOV (Audio PCM 24-bit • Legado)</option>
+                  </>
+                )}
                 <option value="mkv">MKV (Instantáneo • 0 espera)</option>
-                <option value="ts">TS (Instantáneo • Directo)</option>
+                {!isYoutube && <option value="ts">TS (Instantáneo • Directo)</option>}
               </select>
             </div>
           </div>
 
-          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <input
-              type="checkbox"
-              checked={Boolean(rule.stable_sync)}
-              onChange={(e) => onChange({ ...rule, stable_sync: e.target.checked })}
-            />
-            <span>🛡️ Modo edición estable (normalizar CFR + resincronizar audio)</span>
-          </label>
+          {!isYoutube && (
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(rule.stable_sync)}
+                onChange={(e) => onChange({ ...rule, stable_sync: e.target.checked })}
+              />
+              <span>🛡️ Modo edición estable (normalizar CFR + resincronizar audio)</span>
+            </label>
+          )}
 
-          {/* Game Filter */}
+          {/* Game Filter (Streams only) */}
+          {!isYoutube && (
           <div>
             <label style={{ display: "block", fontSize: "12px", color: "var(--text-muted)", marginBottom: "4px" }}>
               🎮 Juego / Categoría (Opcional):
@@ -232,6 +291,7 @@ export function DaemonEditModal({
               onChange={(e) => onChange({ ...rule, category_filter: e.target.value })}
             />
           </div>
+          )}
 
           {/* Title Keywords / Regex Filter */}
           <div>

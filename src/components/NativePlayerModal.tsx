@@ -123,7 +123,7 @@ interface NativePlayerModalProps {
   onEditInStudio?: (path: string, range?: { start: number; end: number }) => void;
 }
 
-const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const ZOOM_OPTIONS = [1, 1.5, 2, 3];
 
 function loadBookmarks(entryId: string): CustomVideoMarker[] {
@@ -223,6 +223,20 @@ export function NativePlayerModal({
 
   const isMini = player?.mode === "mini";
   const isTheater = player?.mode === "theater";
+
+  useEffect(() => {
+    if (!player || isMini) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.fullscreenElement) return;
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [Boolean(player), isMini, onClose]);
   const isAutoVertical = videoDims
     ? videoDims.height > videoDims.width
     : player?.entry.platform === "tiktok";
@@ -476,6 +490,23 @@ export function NativePlayerModal({
             <div className="video-preview-title" title={player.entry.title}>
               {player.entry.title}
             </div>
+            {!isMini && videoDims && videoDims.width > 0 && videoDims.height > 0 && (
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontFamily: "var(--font-mono, monospace)",
+                  color: "#94a3b8",
+                  background: "rgba(255, 255, 255, 0.06)",
+                  border: "1px solid rgba(255, 255, 255, 0.1)",
+                  padding: "2px 6px",
+                  borderRadius: "4px",
+                  flexShrink: 0,
+                }}
+                title="Resolución activa del vídeo"
+              >
+                {videoDims.width}×{videoDims.height}
+              </span>
+            )}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
@@ -508,7 +539,7 @@ export function NativePlayerModal({
               >
                 {SPEED_OPTIONS.map((sp) => (
                   <option key={sp} value={sp}>
-                    {sp}x
+                    Vel: {sp}x
                   </option>
                 ))}
               </select>
@@ -524,7 +555,7 @@ export function NativePlayerModal({
               >
                 {ZOOM_OPTIONS.map((z) => (
                   <option key={z} value={z}>
-                    {z}x
+                    Zoom: {z}x
                   </option>
                 ))}
               </select>

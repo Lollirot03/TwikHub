@@ -146,6 +146,8 @@ export interface WatchTarget {
   auto_organize_by_category?: boolean;
   auto_transcribe_srt?: boolean;
   auto_compress_preset?: string;
+  youtube_seen_ids?: string[];
+  min_duration_secs?: number;
 }
 
 export interface LiveM3u8DetectedEvent {
