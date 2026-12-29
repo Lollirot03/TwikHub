@@ -41,6 +41,7 @@ pub async fn update_daemon_target(target: WatchTarget, state: State<'_, AppState
         existing.auto_transcribe_srt = target.auto_transcribe_srt;
         existing.auto_compress_preset = target.auto_compress_preset;
         existing.min_duration_secs = target.min_duration_secs;
+        existing.group_tag = target.group_tag;
     } else if !found {
         return Err("Regla de vigilancia no encontrada".to_string());
     }

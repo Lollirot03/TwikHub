@@ -134,6 +134,8 @@ pub struct WatchTarget {
     pub youtube_seen_ids: Vec<String>,
     #[serde(default)]
     pub min_duration_secs: Option<u64>,
+    #[serde(default)]
+    pub group_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -202,6 +204,7 @@ pub struct DaemonManager {
     youtube_channel_ids: Arc<parking_lot::Mutex<HashMap<String, String>>>,
     youtube_last_polled: Arc<parking_lot::Mutex<HashMap<String, std::time::Instant>>>,
     youtube_http: reqwest::Client,
+    consecutive_failures: Arc<parking_lot::Mutex<HashMap<String, u32>>>,
 }
 
 impl DaemonManager {
@@ -242,7 +245,27 @@ impl DaemonManager {
                 .timeout(Duration::from_secs(12))
                 .build()
                 .unwrap_or_default(),
+            consecutive_failures: Arc::new(parking_lot::Mutex::new(HashMap::new())),
         }
+    }
+
+    pub async fn set_all_enabled(&self, enabled: bool) -> Vec<WatchTarget> {
+        if !enabled {
+            let active_ctrls: Vec<_> = self.active_cancellations.lock().values().cloned().collect();
+            for ctrl in active_ctrls {
+                ctrl.stop_and_save_token.store(true, Ordering::Relaxed);
+            }
+        }
+        let mut t = self.targets.lock().await;
+        for target in t.iter_mut() {
+            target.enabled = enabled;
+            if !enabled {
+                target.last_status = Some("⚪ Pausado desde la bandeja".to_string());
+            } else {
+                target.last_status = Some("🔄 Vigilancia reanudada...".to_string());
+            }
+        }
+        t.clone()
     }
 
     pub fn reset_youtube_poll_cooldowns(&self) {
@@ -339,6 +362,8 @@ impl DaemonManager {
                 existing.auto_organize_by_category = updated.auto_organize_by_category;
                 existing.auto_transcribe_srt = updated.auto_transcribe_srt;
                 existing.auto_compress_preset = updated.auto_compress_preset;
+                existing.min_duration_secs = updated.min_duration_secs;
+                existing.group_tag = updated.group_tag;
                 existing.enabled = updated.enabled;
                 if channel_changed {
                     existing.thumbnail_url = None;
@@ -504,6 +529,7 @@ impl DaemonManager {
                 m3u8,
                 avatar_url,
                 thumb_url,
+                Vec::new(),
                 default_save_dir,
             )
             .await;
@@ -908,8 +934,14 @@ impl DaemonManager {
         video_url: String,
         avatar_url: Option<String>,
         thumb_url: Option<String>,
+        extra_videos: Vec<(String, String, Option<String>)>,
         default_save_dir: &str,
     ) {
+        let mut batch = Vec::with_capacity(1 + extra_videos.len());
+        batch.push((title.clone(), video_url.clone(), thumb_url.clone()));
+        batch.extend(extra_videos);
+        let batch_len = batch.len();
+
         let cancel_token = Arc::new(AtomicBool::new(false));
         let stop_and_save_token = Arc::new(AtomicBool::new(false));
         let ch_key = Self::channel_key(&target.platform, &target.channel);
@@ -932,10 +964,17 @@ impl DaemonManager {
 
         if let Some(ref wh) = target.discord_webhook {
             let wh_url = wh.clone();
-            let desc = format!(
-                "📺 **{}** subió un nuevo video en YouTube!\n**Título:** {}\n**Enlace:** {}\n*Iniciando descarga automática...*",
-                target.channel, title, video_url
-            );
+            let desc = if batch_len > 1 {
+                format!(
+                    "📺 **{}** subió {} nuevos videos en YouTube!\n**Último:** {}\n**Enlace:** {}\n*Iniciando descargas en cola...*",
+                    target.channel, batch_len, title, video_url
+                )
+            } else {
+                format!(
+                    "📺 **{}** subió un nuevo video en YouTube!\n**Título:** {}\n**Enlace:** {}\n*Iniciando descarga automática...*",
+                    target.channel, title, video_url
+                )
+            };
             tokio::spawn(async move {
                 Self::send_discord_notification(&wh_url, "Nuevo Video YouTube Detectado", &desc, 0xef4444).await;
             });
@@ -956,7 +995,11 @@ impl DaemonManager {
                             category: NotificationCategory::Daemon,
                             title: format!("📺 Nuevo video YouTube: {}", ch_disp),
                             body: t_disp,
-                            subtext: Some("Descargando automáticamente...".to_string()),
+                            subtext: Some(if batch_len > 1 {
+                                format!("Descargando {} videos en cola...", batch_len)
+                            } else {
+                                "Descargando automáticamente...".to_string()
+                            }),
                             icon_url: av,
                             hero_url: th,
                             force: false,
@@ -966,7 +1009,6 @@ impl DaemonManager {
             });
         }
 
-        let cfg = self.storage.load_config();
         let is_audio = target.quality.to_lowercase() == "audio_only";
         let resolved_format = match target.output_format.as_deref() {
             Some("global") | None => "mp4".to_string(),
@@ -983,53 +1025,16 @@ impl DaemonManager {
             }
         };
 
-        let filename = if target.use_filename_template {
-            let tmpl = target
-                .filename_template
-                .as_deref()
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&cfg.filename_template);
-            let mut vars = FileNameGenerator::create_date_vars(None);
-            vars.insert("channel", target.channel.clone());
-            vars.insert(
-                "title",
-                if title.is_empty() { "YouTube".to_string() } else { title.clone() },
-            );
-            vars.insert("resolution", target.quality.clone());
-            vars.insert("type", "youtube".to_string());
-            FileNameGenerator::generate(tmpl, &vars, ext)
-        } else {
-            let safe_title: String = FileNameGenerator::sanitize_filename(if title.is_empty() { "video" } else { &title })
-                .chars()
-                .take(80)
-                .collect();
-            let safe_ch: String = FileNameGenerator::sanitize_filename(&target.channel)
-                .chars()
-                .take(40)
-                .collect();
-            format!(
-                "{}_{}_{}.{}",
-                safe_ch,
-                chrono::Utc::now().format("%Y%m%d_%H%M%S"),
-                safe_title,
-                ext
-            )
-        };
-
         let save_dir = target
             .output_dir
             .as_ref()
             .filter(|d| !d.is_empty())
             .map(|s| s.as_str())
-            .unwrap_or(default_save_dir);
-        if let Err(e) = std::fs::create_dir_all(save_dir) {
+            .unwrap_or(default_save_dir)
+            .to_string();
+        if let Err(e) = std::fs::create_dir_all(&save_dir) {
             eprintln!("[Daemon/YouTube] No se pudo crear carpeta {}: {}", save_dir, e);
         }
-        let desired_path = std::path::Path::new(save_dir).join(&filename);
-        let output_path = FileNameGenerator::resolve_unique_path(&desired_path)
-            .to_string_lossy()
-            .to_string();
 
         let target_id = target.id.clone();
         let targets_arc = self.targets.clone();
@@ -1038,22 +1043,25 @@ impl DaemonManager {
         let notif_c = self.notifications.clone();
         let webhook_finish = target.discord_webhook.clone();
         let channel_name = target.channel.clone();
-        let title_c = title.clone();
         let category_c = category.clone();
         let auto_org_cat = target.auto_organize_by_category.unwrap_or(false);
         let auto_srt = target.auto_transcribe_srt.unwrap_or(false);
         let auto_comp_preset = target.auto_compress_preset.clone().unwrap_or_default();
         let avatar_c = avatar_url;
-        let thumb_c = thumb_url;
-        let filename_c = filename.clone();
         let quality_c = target.quality.clone();
+        let use_template = target.use_filename_template;
+        let tmpl_opt = target.filename_template.clone();
         let app_handle_opt = self.app_handle.lock().await.clone();
 
         {
             let mut list = targets_arc.lock().await;
             if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
                 item.is_recording = true;
-                item.last_status = Some("📺 YouTube • Descargando video nuevo...".to_string());
+                item.last_status = Some(if batch_len > 1 {
+                    format!("📺 YouTube • Descargando {} videos nuevos...", batch_len)
+                } else {
+                    "📺 YouTube • Descargando video nuevo...".to_string()
+                });
             }
         }
         if let Some(ref app) = app_handle_opt {
@@ -1066,249 +1074,310 @@ impl DaemonManager {
                 .unwrap_or_else(|| std::path::PathBuf::from("yt-dlp.exe"));
             let ffmpeg_path = crate::services::web::WebEngine::find_binary("ffmpeg.exe");
 
-            let mut cmd = tokio::process::Command::new(&ytdlp);
-            cmd.kill_on_drop(true);
-            #[cfg(windows)]
-            cmd.creation_flags(0x08000000);
-
-            cmd.arg("--no-playlist")
-                .arg("--no-warnings")
-                .arg("--newline");
-
-            if let Some(ff_dir) = ffmpeg_path.as_ref().and_then(|p| p.parent()) {
-                if !ff_dir.as_os_str().is_empty() {
-                    cmd.arg("--ffmpeg-location").arg(ff_dir);
+            for (idx, (title_c, video_url, thumb_c)) in batch.into_iter().enumerate() {
+                if cancel_token.load(Ordering::Relaxed) {
+                    break;
                 }
-            }
+                if batch_len > 1 {
+                    let mut list = targets_arc.lock().await;
+                    if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
+                        item.last_status = Some(format!(
+                            "📺 YouTube • Descargando {}/{}: {}",
+                            idx + 1,
+                            batch_len,
+                            title_c
+                        ));
+                    }
+                    if let Some(ref app) = app_handle_opt {
+                        let _ = app.emit("daemon-targets-updated", &list.clone());
+                    }
+                }
 
-            let _cookie_guard = if cfg.use_web_account_cookies {
-                let cpath = storage_c.web_cookies_path("youtube");
-                if let Some(plain) = crate::platforms::tiktok::read_protected_cookies(&cpath) {
-                    if let Ok(guard) = crate::platforms::tiktok::TempCookieFile::create(&plain) {
-                        cmd.arg("--cookies").arg(guard.path());
-                        Some(guard)
+                let cfg = storage_c.load_config();
+                let filename = if use_template {
+                    let tmpl = tmpl_opt
+                        .as_deref()
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&cfg.filename_template);
+                    let mut vars = FileNameGenerator::create_date_vars(None);
+                    vars.insert("channel", channel_name.clone());
+                    vars.insert(
+                        "title",
+                        if title_c.is_empty() { "YouTube".to_string() } else { title_c.clone() },
+                    );
+                    vars.insert("resolution", quality_c.clone());
+                    vars.insert("type", "youtube".to_string());
+                    FileNameGenerator::generate(tmpl, &vars, ext)
+                } else {
+                    let safe_title: String = FileNameGenerator::sanitize_filename(if title_c.is_empty() { "video" } else { &title_c })
+                        .chars()
+                        .take(80)
+                        .collect();
+                    let safe_ch: String = FileNameGenerator::sanitize_filename(&channel_name)
+                        .chars()
+                        .take(40)
+                        .collect();
+                    format!(
+                        "{}_{}_{}.{}",
+                        safe_ch,
+                        chrono::Utc::now().format("%Y%m%d_%H%M%S"),
+                        safe_title,
+                        ext
+                    )
+                };
+                let desired_path = std::path::Path::new(&save_dir).join(&filename);
+                let output_path = FileNameGenerator::resolve_unique_path(&desired_path)
+                    .to_string_lossy()
+                    .to_string();
+
+                let mut cmd = tokio::process::Command::new(&ytdlp);
+                cmd.kill_on_drop(true);
+                #[cfg(windows)]
+                cmd.creation_flags(0x08000000);
+
+                cmd.arg("--no-playlist")
+                    .arg("--no-warnings")
+                    .arg("--newline");
+
+                if let Some(ff_dir) = ffmpeg_path.as_ref().and_then(|p| p.parent()) {
+                    if !ff_dir.as_os_str().is_empty() {
+                        cmd.arg("--ffmpeg-location").arg(ff_dir);
+                    }
+                }
+
+                let _cookie_guard = if cfg.use_web_account_cookies {
+                    let cpath = storage_c.web_cookies_path("youtube");
+                    if let Some(plain) = crate::platforms::tiktok::read_protected_cookies(&cpath) {
+                        if let Ok(guard) = crate::platforms::tiktok::TempCookieFile::create(&plain) {
+                            cmd.arg("--cookies").arg(guard.path());
+                            Some(guard)
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     }
                 } else {
                     None
-                }
-            } else {
-                None
-            };
-
-            if is_audio {
-                cmd.arg("-x").arg("--audio-format").arg("m4a");
-            } else {
-                let fmt = match quality_c.to_lowercase().as_str() {
-                    "1080p" => "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
-                    "720p" => "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
-                    "480p" => "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
-                    "360p" => "bestvideo[height<=360]+bestaudio/best[height<=360]/best",
-                    _ => "bestvideo+bestaudio/best",
                 };
-                cmd.arg("-f").arg(fmt);
-                cmd.arg("--merge-output-format").arg(ext);
-            }
 
-            cmd.arg("-o").arg(&output_path).arg(&video_url);
-            cmd.stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped());
+                if is_audio {
+                    cmd.arg("-x").arg("--audio-format").arg("m4a");
+                } else {
+                    let fmt = match quality_c.to_lowercase().as_str() {
+                        "1080p" => "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+                        "720p" => "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+                        "480p" => "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+                        "360p" => "bestvideo[height<=360]+bestaudio/best[height<=360]/best",
+                        _ => "bestvideo+bestaudio/best",
+                    };
+                    cmd.arg("-f").arg(fmt);
+                    cmd.arg("--merge-output-format").arg(ext);
+                }
 
-            let dl_res: Result<(), String> = match cmd.spawn() {
-                Ok(mut child) => {
-                    let mut cancelled = false;
-                    loop {
-                        if cancel_token.load(Ordering::Relaxed) {
-                            let _ = child.kill().await;
-                            cancelled = true;
-                            break;
-                        }
-                        match child.try_wait() {
-                            Ok(Some(status)) => {
-                                if status.success() {
-                                    break;
-                                } else {
-                                    let _ = child.wait_with_output().await;
+                cmd.arg("-o").arg(&output_path).arg(&video_url);
+                cmd.stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped());
+
+                let dl_res: Result<(), String> = match cmd.spawn() {
+                    Ok(mut child) => {
+                        let mut cancelled = false;
+                        let mut wait_err: Option<String> = None;
+                        loop {
+                            if cancel_token.load(Ordering::Relaxed) {
+                                let _ = child.kill().await;
+                                cancelled = true;
+                                break;
+                            }
+                            match child.try_wait() {
+                                Ok(Some(status)) => {
+                                    if status.success() {
+                                        break;
+                                    } else {
+                                        let _ = child.wait_with_output().await;
+                                        break;
+                                    }
+                                }
+                                Ok(None) => tokio::time::sleep(Duration::from_millis(300)).await,
+                                Err(e) => {
+                                    wait_err = Some(format!("Error yt-dlp: {}", e));
                                     break;
                                 }
                             }
-                            Ok(None) => tokio::time::sleep(Duration::from_millis(300)).await,
-                            Err(e) => {
-                                return {
-                                    active_cancellations_c.lock().remove(&target_id);
-                                    let mut list = targets_arc.lock().await;
-                                    if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
-                                        item.is_recording = false;
-                                        item.last_status = Some(format!("⚠️ Error yt-dlp: {}", e));
-                                    }
-                                };
-                            }
+                        }
+                        if let Some(we) = wait_err {
+                            Err(we)
+                        } else if cancelled {
+                            Err("Descarga cancelada por el usuario".to_string())
+                        } else if std::path::Path::new(&output_path).exists() {
+                            Ok(())
+                        } else {
+                            Err("yt-dlp terminó sin generar el archivo de salida".to_string())
                         }
                     }
-                    if cancelled {
-                        Err("Descarga cancelada por el usuario".to_string())
-                    } else if std::path::Path::new(&output_path).exists() {
-                        Ok(())
-                    } else {
-                        Err("yt-dlp terminó sin generar el archivo de salida".to_string())
-                    }
-                }
-                Err(e) => Err(format!("No se pudo iniciar yt-dlp.exe: {}", e)),
-            };
-
-            drop(_cookie_guard);
-            active_cancellations_c.lock().remove(&target_id);
-
-            let was_cancelled = cancel_token.load(Ordering::Relaxed);
-            let cfg = storage_c.load_config();
-            if was_cancelled {
-                let mut list = targets_arc.lock().await;
-                if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
-                    item.is_recording = false;
-                    item.enabled = false;
-                    item.last_status = Some("✕ Descarga YouTube cancelada • Regla pausada".to_string());
-                }
-            } else if let Err(ref e) = dl_res {
-                eprintln!("[Daemon/YouTube] Error descargando {} ({}): {}", channel_name, target_id, e);
-                let _ = notif_c
-                    .notify(
-                        &cfg,
-                        WindowsNotificationRequest {
-                            category: NotificationCategory::Error,
-                            title: format!("⚠️ Error YouTube Daemon: {}", channel_name),
-                            body: e.clone(),
-                            subtext: Some("No se pudo descargar el nuevo video".to_string()),
-                            icon_url: avatar_c.clone(),
-                            hero_url: None,
-                            force: false,
-                        },
-                    )
-                    .await;
-                let mut list = targets_arc.lock().await;
-                if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
-                    item.is_recording = false;
-                    item.last_status = Some(format!("⚠️ Error descarga YouTube • {}", e));
-                }
-            } else {
-                let (eff_org_cat, eff_auto_srt, eff_comp_preset) = {
-                    let list = targets_arc.lock().await;
-                    if let Some(item) = list.iter().find(|t| t.id == target_id) {
-                        (
-                            item.auto_organize_by_category.unwrap_or(auto_org_cat),
-                            item.auto_transcribe_srt.unwrap_or(auto_srt),
-                            item.auto_compress_preset.clone().unwrap_or_else(|| auto_comp_preset.clone()),
-                        )
-                    } else {
-                        (auto_org_cat, auto_srt, auto_comp_preset.clone())
-                    }
+                    Err(e) => Err(format!("No se pudo iniciar yt-dlp.exe: {}", e)),
                 };
-                let final_output_path = if eff_org_cat && !category_c.trim().is_empty() {
-                    organize_recording_by_category(&output_path, &category_c)
-                } else {
-                    output_path.clone()
-                };
-                let final_filename = std::path::Path::new(&final_output_path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| filename_c.clone());
 
-                if let Some(ref script) = cfg.post_download_script {
-                    if !script.trim().is_empty() {
-                        crate::run_post_download_script(
-                            script,
-                            &final_output_path,
-                            Some(&title_c),
-                            Some(&channel_name),
-                            Some("youtube"),
-                        );
-                    }
-                }
-                let _ = notif_c
-                    .notify(
-                        &cfg,
-                        WindowsNotificationRequest {
-                            category: NotificationCategory::Daemon,
-                            title: format!("✅ Video YouTube descargado: {}", channel_name),
-                            body: if title_c.is_empty() { final_filename.clone() } else { title_c.clone() },
-                            subtext: Some(format!("Guardado: {}", final_filename)),
-                            icon_url: avatar_c.clone(),
-                            hero_url: thumb_c.clone(),
-                            force: false,
-                        },
-                    )
-                    .await;
+                drop(_cookie_guard);
 
-                {
+                let was_cancelled = cancel_token.load(Ordering::Relaxed);
+                let cfg = storage_c.load_config();
+                if was_cancelled {
                     let mut list = targets_arc.lock().await;
                     if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
-                        item.is_recording = false;
-                        item.last_status = Some("✅ Video YouTube descargado • Vigilando nuevos".to_string());
+                        item.enabled = false;
+                        item.last_status = Some("✕ Descarga YouTube cancelada • Regla pausada".to_string());
                     }
-                }
-
-                if let Some(ref wh) = webhook_finish {
-                    let desc = format!(
-                        "✅ Nuevo video de **{}** descargado.\n**Título:** {}\nArchivo: `{}`",
-                        channel_name, title_c, final_output_path
-                    );
-                    Self::send_discord_notification(wh, "Video YouTube Descargado", &desc, 0x22c55e).await;
-                }
-
-                if eff_auto_srt {
-                    let video_for_srt = final_output_path.clone();
-                    tokio::spawn(async move {
-                        let _ = run_with_whisper_slot(
-                            &WHISPER_SEMAPHORE,
-                            &video_for_srt,
-                            Duration::from_secs(4 * 3600),
-                            || async {
-                                let py_bin = crate::commands::downloads::find_python_binary().await;
-                                let Some(script_path) = crate::commands::downloads::find_script_path("whisper_transcribe.py") else {
-                                    return Err("Script whisper_transcribe.py no encontrado".to_string());
-                                };
-                                let vp = std::path::Path::new(&video_for_srt);
-                                let stem = vp.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
-                                let parent = vp.parent().unwrap_or_else(|| std::path::Path::new("."));
-                                let out_json = parent.join(format!("{}_auto_subs.json", stem));
-                                let out_ass = parent.join(format!("{}_auto_subs.ass", stem));
-                                let mut cmd = tokio::process::Command::new(&py_bin);
-                                cmd.kill_on_drop(true);
-                                #[cfg(windows)]
-                                cmd.creation_flags(0x08000000);
-                                let script_str = script_path.to_string_lossy().to_string();
-                                cmd.args([
-                                    script_str.as_str(),
-                                    "--video",
-                                    &video_for_srt,
-                                    "--output-json",
-                                    &out_json.to_string_lossy(),
-                                    "--output-ass",
-                                    &out_ass.to_string_lossy(),
-                                    "--model",
-                                    "base",
-                                ]);
-                                cmd.output()
-                                    .await
-                                    .map(|_| ())
-                                    .map_err(|e| format!("Error ejecutando Whisper: {}", e))
+                    break;
+                } else if let Err(ref e) = dl_res {
+                    eprintln!("[Daemon/YouTube] Error descargando {} ({}): {}", channel_name, target_id, e);
+                    let _ = notif_c
+                        .notify(
+                            &cfg,
+                            WindowsNotificationRequest {
+                                category: NotificationCategory::Error,
+                                title: format!("⚠️ Error YouTube Daemon: {}", channel_name),
+                                body: e.clone(),
+                                subtext: Some("No se pudo descargar el nuevo video".to_string()),
+                                icon_url: avatar_c.clone(),
+                                hero_url: None,
+                                force: false,
                             },
                         )
                         .await;
-                    });
-                }
+                    let mut list = targets_arc.lock().await;
+                    if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
+                        item.last_status = Some(format!("⚠️ Error descarga YouTube • {}", e));
+                    }
+                } else {
+                    let (eff_org_cat, eff_auto_srt, eff_comp_preset) = {
+                        let list = targets_arc.lock().await;
+                        if let Some(item) = list.iter().find(|t| t.id == target_id) {
+                            (
+                                item.auto_organize_by_category.unwrap_or(auto_org_cat),
+                                item.auto_transcribe_srt.unwrap_or(auto_srt),
+                                item.auto_compress_preset.clone().unwrap_or_else(|| auto_comp_preset.clone()),
+                            )
+                        } else {
+                            (auto_org_cat, auto_srt, auto_comp_preset.clone())
+                        }
+                    };
+                    let final_output_path = if eff_org_cat && !category_c.trim().is_empty() {
+                        organize_recording_by_category(&output_path, &category_c)
+                    } else {
+                        output_path.clone()
+                    };
+                    let final_filename = std::path::Path::new(&final_output_path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| filename.clone());
 
-                if !eff_comp_preset.trim().is_empty() {
-                    if let Some(ref app) = app_handle_opt {
-                        let _ = app.emit(
-                            "daemon-auto-compress",
-                            DaemonAutoCompressEvent {
-                                file_path: final_output_path,
-                                title: if title_c.is_empty() { final_filename } else { title_c.clone() },
-                                preset: eff_comp_preset,
+                    if let Some(ref script) = cfg.post_download_script {
+                        if !script.trim().is_empty() {
+                            crate::run_post_download_script(
+                                script,
+                                &final_output_path,
+                                Some(&title_c),
+                                Some(&channel_name),
+                                Some("youtube"),
+                            );
+                        }
+                    }
+                    let _ = notif_c
+                        .notify(
+                            &cfg,
+                            WindowsNotificationRequest {
+                                category: NotificationCategory::Daemon,
+                                title: format!("✅ Video YouTube descargado: {}", channel_name),
+                                body: if title_c.is_empty() { final_filename.clone() } else { title_c.clone() },
+                                subtext: Some(format!("Guardado: {}", final_filename)),
+                                icon_url: avatar_c.clone(),
+                                hero_url: thumb_c.clone(),
+                                force: false,
                             },
+                        )
+                        .await;
+
+                    if let Some(ref wh) = webhook_finish {
+                        let desc = format!(
+                            "✅ Nuevo video de **{}** descargado.\n**Título:** {}\nArchivo: `{}`",
+                            channel_name, title_c, final_output_path
                         );
+                        Self::send_discord_notification(wh, "Video YouTube Descargado", &desc, 0x22c55e).await;
+                    }
+
+                    if eff_auto_srt {
+                        let video_for_srt = final_output_path.clone();
+                        tokio::spawn(async move {
+                            let _ = run_with_whisper_slot(
+                                &WHISPER_SEMAPHORE,
+                                &video_for_srt,
+                                Duration::from_secs(4 * 3600),
+                                || async {
+                                    let py_bin = crate::commands::downloads::find_python_binary().await;
+                                    let Some(script_path) = crate::commands::downloads::find_script_path("whisper_transcribe.py") else {
+                                        return Err("Script whisper_transcribe.py no encontrado".to_string());
+                                    };
+                                    let vp = std::path::Path::new(&video_for_srt);
+                                    let stem = vp.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+                                    let parent = vp.parent().unwrap_or_else(|| std::path::Path::new("."));
+                                    let out_json = parent.join(format!("{}_auto_subs.json", stem));
+                                    let out_ass = parent.join(format!("{}_auto_subs.ass", stem));
+                                    let mut cmd = tokio::process::Command::new(&py_bin);
+                                    cmd.kill_on_drop(true);
+                                    #[cfg(windows)]
+                                    cmd.creation_flags(0x08000000);
+                                    let script_str = script_path.to_string_lossy().to_string();
+                                    cmd.args([
+                                        script_str.as_str(),
+                                        "--video",
+                                        &video_for_srt,
+                                        "--output-json",
+                                        &out_json.to_string_lossy(),
+                                        "--output-ass",
+                                        &out_ass.to_string_lossy(),
+                                        "--model",
+                                        "base",
+                                    ]);
+                                    cmd.output()
+                                        .await
+                                        .map(|_| ())
+                                        .map_err(|e| format!("Error ejecutando Whisper: {}", e))
+                                },
+                            )
+                            .await;
+                        });
+                    }
+
+                    if !eff_comp_preset.trim().is_empty() {
+                        if let Some(ref app) = app_handle_opt {
+                            let _ = app.emit(
+                                "daemon-auto-compress",
+                                DaemonAutoCompressEvent {
+                                    file_path: final_output_path,
+                                    title: if title_c.is_empty() { final_filename } else { title_c.clone() },
+                                    preset: eff_comp_preset,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+
+            active_cancellations_c.lock().remove(&target_id);
+            {
+                let mut list = targets_arc.lock().await;
+                if let Some(item) = list.iter_mut().find(|t| t.id == target_id) {
+                    item.is_recording = false;
+                    if !cancel_token.load(Ordering::Relaxed)
+                        && item
+                            .last_status
+                            .as_deref()
+                            .is_some_and(|s| s.starts_with("📺 YouTube • Descargando"))
+                    {
+                        item.last_status = Some("✅ Video YouTube descargado • Vigilando nuevos".to_string());
                     }
                 }
             }
@@ -1404,6 +1473,7 @@ impl DaemonManager {
             youtube_error: Option<String>,
             youtube_skipped_cooldown: bool,
             youtube_skipped_duration: Option<(u64, u64)>,
+            youtube_extra_videos: Vec<(String, String, Option<String>)>,
         }
 
         let mut to_start_recording = Vec::new();
@@ -1661,50 +1731,79 @@ impl DaemonManager {
                                                 youtube_new_seen_ids: if seen.is_empty() { None } else { Some(seen) },
                                                 ..Default::default()
                                             }
-                                        } else if let Some(new_vid) = videos.iter().find(|v| !target.youtube_seen_ids.contains(&v.video_id)) {
-                                            let mut next_seen = vec![new_vid.video_id.clone()];
-                                            for old_id in &target.youtube_seen_ids {
-                                                if !next_seen.contains(old_id) && next_seen.len() < 40 {
-                                                    next_seen.push(old_id.clone());
-                                                }
-                                            }
-                                            let min_dur = target.min_duration_secs.unwrap_or(0);
-                                            let too_short_secs = if min_dur > 0 {
-                                                crate::platforms::fetch_youtube_video_duration_secs(&yt_http, &new_vid.video_id)
-                                                    .await
-                                                    .filter(|&secs| secs < min_dur)
-                                            } else {
-                                                None
-                                            };
-                                            if let Some(actual_secs) = too_short_secs {
-                                                ProbeOutcome {
-                                                    is_live: false,
-                                                    title: new_vid.title.clone(),
-                                                    category: "YouTube".to_string(),
-                                                    thumb_url: Some(new_vid.thumbnail_url.clone()),
-                                                    youtube_new_seen_ids: Some(next_seen),
-                                                    youtube_skipped_duration: Some((actual_secs, min_dur)),
-                                                    ..Default::default()
-                                                }
-                                            } else {
-                                                ProbeOutcome {
-                                                    is_live: true,
-                                                    title: new_vid.title.clone(),
-                                                    category: "YouTube".to_string(),
-                                                    thumb_url: Some(new_vid.thumbnail_url.clone()),
-                                                    source_m3u8: Some(new_vid.url.clone()),
-                                                    dvr_vod_id: Some(new_vid.video_id.clone()),
-                                                    youtube_new_seen_ids: Some(next_seen),
-                                                    ..Default::default()
-                                                }
-                                            }
                                         } else {
-                                            let latest = videos.first();
-                                            ProbeOutcome {
-                                                title: latest.map(|v| v.title.clone()).unwrap_or_default(),
-                                                category: "YouTube".to_string(),
-                                                thumb_url: latest.map(|v| v.thumbnail_url.clone()),
-                                                ..Default::default()
+                                            let unseen: Vec<_> = videos
+                                                .iter()
+                                                .filter(|v| !target.youtube_seen_ids.contains(&v.video_id))
+                                                .take(3)
+                                                .collect();
+                                            if !unseen.is_empty() {
+                                                let mut next_seen: Vec<String> =
+                                                    unseen.iter().map(|v| v.video_id.clone()).collect();
+                                                for old_id in &target.youtube_seen_ids {
+                                                    if !next_seen.contains(old_id) && next_seen.len() < 40 {
+                                                        next_seen.push(old_id.clone());
+                                                    }
+                                                }
+                                                let min_dur = target.min_duration_secs.unwrap_or(0);
+                                                let mut accepted = Vec::new();
+                                                let mut last_skipped: Option<(String, Option<String>, u64)> = None;
+                                                for vid in unseen {
+                                                    let too_short_secs = if min_dur > 0 {
+                                                        crate::platforms::fetch_youtube_video_duration_secs(&yt_http, &vid.video_id)
+                                                            .await
+                                                            .filter(|&secs| secs < min_dur)
+                                                    } else {
+                                                        None
+                                                    };
+                                                    if let Some(actual_secs) = too_short_secs {
+                                                        last_skipped = Some((
+                                                            vid.title.clone(),
+                                                            Some(vid.thumbnail_url.clone()),
+                                                            actual_secs,
+                                                        ));
+                                                    } else {
+                                                        accepted.push(vid);
+                                                    }
+                                                }
+                                                if let Some(first) = accepted.first() {
+                                                    let extras = accepted
+                                                        .iter()
+                                                        .skip(1)
+                                                        .map(|v| (v.title.clone(), v.url.clone(), Some(v.thumbnail_url.clone())))
+                                                        .collect();
+                                                    ProbeOutcome {
+                                                        is_live: true,
+                                                        title: first.title.clone(),
+                                                        category: "YouTube".to_string(),
+                                                        thumb_url: Some(first.thumbnail_url.clone()),
+                                                        source_m3u8: Some(first.url.clone()),
+                                                        dvr_vod_id: Some(first.video_id.clone()),
+                                                        youtube_new_seen_ids: Some(next_seen),
+                                                        youtube_extra_videos: extras,
+                                                        ..Default::default()
+                                                    }
+                                                } else if let Some((sk_title, sk_thumb, actual_secs)) = last_skipped {
+                                                    ProbeOutcome {
+                                                        is_live: false,
+                                                        title: sk_title,
+                                                        category: "YouTube".to_string(),
+                                                        thumb_url: sk_thumb,
+                                                        youtube_new_seen_ids: Some(next_seen),
+                                                        youtube_skipped_duration: Some((actual_secs, min_dur)),
+                                                        ..Default::default()
+                                                    }
+                                                } else {
+                                                    ProbeOutcome::default()
+                                                }
+                                            } else {
+                                                let latest = videos.first();
+                                                ProbeOutcome {
+                                                    title: latest.map(|v| v.title.clone()).unwrap_or_default(),
+                                                    category: "YouTube".to_string(),
+                                                    thumb_url: latest.map(|v| v.thumbnail_url.clone()),
+                                                    ..Default::default()
+                                                }
                                             }
                                         }
                                     }
@@ -1946,6 +2045,7 @@ impl DaemonManager {
                                         probe.dvr_vod_id.clone(),
                                         avatar_url.clone(),
                                         thumb_url.clone(),
+                                        probe.youtube_extra_videos.clone(),
                                     ));
                                 }
                             } else {
@@ -1954,10 +2054,50 @@ impl DaemonManager {
                                 } else {
                                     "🟡 En directo • Obteniendo stream...".to_string()
                                 });
+                                if probe.needs_auth {
+                                    let count = {
+                                        let mut map = self.consecutive_failures.lock();
+                                        let c = map.entry(item.id.clone()).or_insert(0);
+                                        *c += 1;
+                                        *c
+                                    };
+                                    if count == 3 {
+                                        let notif = self.notifications.clone();
+                                        let cfg = self.storage.load_config();
+                                        let ch = item.channel.clone();
+                                        let wh_opt = item.discord_webhook.clone();
+                                        tokio::spawn(async move {
+                                            let _ = notif
+                                                .notify(
+                                                    &cfg,
+                                                    WindowsNotificationRequest {
+                                                        category: NotificationCategory::Error,
+                                                        title: format!("🔐 Sesión TikTok requerida: {}", ch),
+                                                        body: "El canal está en directo pero la sesión caducó o no está conectada.".to_string(),
+                                                        subtext: Some("Reconecta TikTok en Ajustes → Cuentas".to_string()),
+                                                        icon_url: None,
+                                                        hero_url: None,
+                                                        force: false,
+                                                    },
+                                                )
+                                                .await;
+                                            if let Some(wh) = wh_opt {
+                                                Self::send_discord_notification(
+                                                    &wh,
+                                                    "TwikHub • Alerta de Sesión",
+                                                    &format!("🔐 **{}** (TikTok) está en directo pero requiere reconectar la sesión.", ch),
+                                                    0xf59e0b,
+                                                )
+                                                .await;
+                                            }
+                                        });
+                                    }
+                                }
                             }
                         }
                     } else if item.platform == "youtube" {
                         if let Some((actual_s, min_s)) = probe.youtube_skipped_duration {
+                            self.consecutive_failures.lock().remove(&item.id);
                             let min_label = if min_s >= 60 && min_s % 60 == 0 {
                                 format!("{} min", min_s / 60)
                             } else {
@@ -1969,7 +2109,36 @@ impl DaemonManager {
                             ));
                         } else if let Some(ref yt_err) = probe.youtube_error {
                             item.last_status = Some(format!("⚠️ YouTube RSS • {}", yt_err));
+                            let count = {
+                                let mut map = self.consecutive_failures.lock();
+                                let c = map.entry(item.id.clone()).or_insert(0);
+                                *c += 1;
+                                *c
+                            };
+                            if count == 3 {
+                                let notif = self.notifications.clone();
+                                let cfg = self.storage.load_config();
+                                let ch = item.channel.clone();
+                                let err_msg = yt_err.clone();
+                                tokio::spawn(async move {
+                                    let _ = notif
+                                        .notify(
+                                            &cfg,
+                                            WindowsNotificationRequest {
+                                                category: NotificationCategory::Error,
+                                                title: format!("⚠️ Fallo repetido en YouTube: {}", ch),
+                                                body: err_msg,
+                                                subtext: Some("Verifica el @handle o URL del canal".to_string()),
+                                                icon_url: None,
+                                                hero_url: None,
+                                                force: false,
+                                            },
+                                        )
+                                        .await;
+                                });
+                            }
                         } else if !probe.youtube_skipped_cooldown {
+                            self.consecutive_failures.lock().remove(&item.id);
                             item.last_status = Some(if probe.youtube_new_seen_ids.is_some() {
                                 format!("📺 YouTube listo ({} videos vistos) • Esperando nuevos", item.youtube_seen_ids.len())
                             } else {
@@ -1979,6 +2148,7 @@ impl DaemonManager {
                             item.last_status = Some("📺 YouTube • Esperando nuevos videos".to_string());
                         }
                     } else {
+                        self.consecutive_failures.lock().remove(&target.id);
                         self.notified_live_targets.lock().remove(&target.id);
                         self.recent_finished_recordings.lock().remove(&target.id);
                         item.last_status = Some("⚪ Desconectado • Esperando emisión".to_string());
@@ -2028,8 +2198,12 @@ impl DaemonManager {
         }
 
         // Trigger any new recordings
-        for (target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url) in to_start_recording {
-            self.spawn_recording(target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, default_save_dir).await;
+        for (target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, yt_extras) in to_start_recording {
+            if target.platform == "youtube" {
+                self.spawn_youtube_download(target, title, category, m3u8, avatar_url, thumb_url, yt_extras, default_save_dir).await;
+            } else {
+                self.spawn_recording(target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, default_save_dir).await;
+            }
         }
 
         let updated_list = self.targets.lock().await.clone();

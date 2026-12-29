@@ -290,3 +290,63 @@ pub async fn send_windows_notification(
     state.notifications.notify(&cfg, req).await
 }
 
+async fn probe_tool_version(bin: &std::path::Path, args: &[&str]) -> String {
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(args);
+    cmd.kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x08000000);
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(4), cmd.output()).await {
+        Ok(Ok(out)) => {
+            let text = String::from_utf8_lossy(&out.stdout);
+            text.lines()
+                .next()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| "Disponible (sin salida de versión)".to_string())
+        }
+        Ok(Err(e)) => format!("No encontrado ({})", e),
+        Err(_) => "Tiempo agotado".to_string(),
+    }
+}
+
+#[tauri::command]
+pub async fn get_system_diagnostics(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state.storage.load_config();
+    let app_ver = env!("CARGO_PKG_VERSION");
+    let ff_bin = state.ffmpeg.get_path().to_path_buf();
+    let yt_bin = crate::services::web::WebEngine::find_binary("yt-dlp.exe")
+        .unwrap_or_else(|| std::path::PathBuf::from("yt-dlp.exe"));
+    let gd_bin = crate::services::web::WebEngine::find_binary("gallery-dl.exe")
+        .unwrap_or_else(|| std::path::PathBuf::from("gallery-dl.exe"));
+
+    let (ff_ver, yt_ver, gd_ver) = tokio::join!(
+        probe_tool_version(&ff_bin, &["-version"]),
+        probe_tool_version(&yt_bin, &["--version"]),
+        probe_tool_version(&gd_bin, &["--version"])
+    );
+
+    let free_gb = crate::services::StorageManager::get_free_disk_bytes(&cfg.download_dir)
+        .map(|b| format!("{:.2} GB libres", (b as f64) / (1024.0 * 1024.0 * 1024.0)))
+        .unwrap_or_else(|| "Desconocido".to_string());
+
+    let daemon_rules = state.daemon.get_targets().await;
+    let recording_count = daemon_rules.iter().filter(|t| t.is_recording).count();
+
+    Ok(format!(
+        "TwikHub v{}\nOS: {} ({})\nFFmpeg: {}\nyt-dlp: {}\ngallery-dl: {}\nEspacio libre (descargas): {}\nRadar 24/7: {} reglas ({} activas ahora)\nHistorial: {} elementos",
+        app_ver,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        ff_ver,
+        yt_ver,
+        gd_ver,
+        free_gb,
+        daemon_rules.len(),
+        recording_count,
+        cfg.history.len()
+    ))
+}
+

@@ -1,6 +1,6 @@
 import { Dispatch, MutableRefObject, SetStateAction, lazy, Suspense, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Calendar, FolderOpen, HardDrive, Inbox, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors, Search } from "lucide-react";
+import { Calendar, FolderOpen, HardDrive, Inbox, Minimize2, MoreHorizontal, Play, RefreshCw, Scissors, Search, ShieldCheck, Wrench } from "lucide-react";
 const LibraryIntelligenceModal = lazy(() =>
   import("./LibraryIntelligenceModal").then((m) => ({ default: m.LibraryIntelligenceModal }))
 );
@@ -1369,6 +1369,47 @@ export function QueueTab({
                               >
                                 <RefreshCw size={14} />
                                 <span>Convertir a {formatOutputLabel(libraryTargetFormat)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="row-overflow-item"
+                                onClick={async () => {
+                                  setOpenCardMenuId(null);
+                                  try {
+                                    const res = await invoke<{ valid: boolean; message: string }>("verify_media_integrity", {
+                                      path: item.file_path,
+                                    });
+                                    showToast(
+                                      res.valid ? "Integridad verificada" : "Archivo con posibles daños",
+                                      res.message,
+                                      res.valid ? "success" : "error"
+                                    );
+                                  } catch (err: any) {
+                                    showToast("Error al verificar", String(err), "error");
+                                  }
+                                }}
+                              >
+                                <ShieldCheck size={14} />
+                                <span>Verificar integridad</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="row-overflow-item"
+                                onClick={async () => {
+                                  setOpenCardMenuId(null);
+                                  showToast("Reparando vídeo...", "Remuxando sin recodificar con FFmpeg...", "info");
+                                  try {
+                                    const outPath = await invoke<string>("repair_media_file", {
+                                      path: item.file_path,
+                                    });
+                                    showToast("Archivo reparado", `Guardado como: ${outPath}`, "success");
+                                  } catch (err: any) {
+                                    showToast("Error al reparar", String(err), "error");
+                                  }
+                                }}
+                              >
+                                <Wrench size={14} />
+                                <span>Reparar (Remux)</span>
                               </button>
                               <button
                                 type="button"

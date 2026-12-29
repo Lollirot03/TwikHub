@@ -787,10 +787,41 @@ impl FfmpegEngine {
         Ok(format!("data:image/jpeg;base64,{}", b64))
     }
 
-    /// Extracts video thumbnail at specified timestamp or 10% of duration, scaled for quick preview
+    fn thumbnail_cache_path(resolved: &str, ts: f64) -> Option<PathBuf> {
+        let meta = std::fs::metadata(resolved).ok()?;
+        let size = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let key_input = format!("{}|{}|{}|{:.2}", resolved, size, mtime, ts);
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for b in key_input.as_bytes() {
+            hash ^= *b as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        let cache_dir = dirs::data_local_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("TwikHub")
+            .join("thumb_cache");
+        let _ = std::fs::create_dir_all(&cache_dir);
+        Some(cache_dir.join(format!("{:016x}.jpg", hash)))
+    }
+
+    /// Extracts video thumbnail at specified timestamp or 10% of duration, scaled for quick preview (cached on disk)
     pub async fn extract_video_thumbnail(&self, input: &str, time_seconds: Option<f64>) -> Result<String> {
         let ts = time_seconds.unwrap_or(5.0);
         let resolved = self.resolve_video_path(input);
+        let cache_file = Self::thumbnail_cache_path(&resolved, ts);
+        if let Some(ref cf) = cache_file {
+            if let Ok(cached_bytes) = tokio::fs::read(cf).await {
+                if !cached_bytes.is_empty() {
+                    return Ok(format!("data:image/jpeg;base64,{}", base64_encode(&cached_bytes)));
+                }
+            }
+        }
         let mut cmd = self.create_command();
         cmd.arg("-ss")
             .arg(format!("{:.3}", ts))
@@ -854,6 +885,9 @@ impl FfmpegEngine {
             return Err(anyhow!("No se pudo extraer la miniatura del vídeo"));
         }
 
+        if let Some(ref cf) = cache_file {
+            let _ = tokio::fs::write(cf, &output.stdout).await;
+        }
         let b64 = base64_encode(&output.stdout);
         Ok(format!("data:image/jpeg;base64,{}", b64))
     }
@@ -976,9 +1010,49 @@ impl FfmpegEngine {
                 duration_seconds: 0.0,
                 width: 0,
                 height: 0,
-                message: format!("Error inspeccionando archivo: {}", e),
+                message: format!("Archivo dañado o ilegible: {}", e),
             }),
         }
+    }
+
+    /// Attempts a lossless stream-copy remux to repair broken headers/timestamps into a unique `_reparado` output.
+    pub async fn repair_media_file(&self, input_path: &str) -> Result<String> {
+        let resolved = self.resolve_video_path(input_path);
+        let p = Path::new(&resolved);
+        if !p.is_file() {
+            return Err(anyhow!("El archivo no existe: {}", resolved));
+        }
+        let parent = p.parent().unwrap_or_else(|| Path::new("."));
+        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+        let desired = parent.join(format!("{}_reparado.{}", stem, ext));
+        let out_path = Self::resolve_non_overwriting_output(&resolved, &desired.to_string_lossy());
+
+        let mut cmd = self.create_command();
+        cmd.arg("-y")
+            .arg("-err_detect")
+            .arg("ignore_err")
+            .arg("-fflags")
+            .arg("+genpts+discardcorrupt")
+            .arg("-i")
+            .arg(&resolved)
+            .arg("-map")
+            .arg("0:v?")
+            .arg("-map")
+            .arg("0:a?")
+            .arg("-c")
+            .arg("copy");
+        if ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("mov") {
+            cmd.arg("-movflags").arg("+faststart");
+        }
+        cmd.arg(&out_path);
+
+        let output = cmd.output().await?;
+        if !output.status.success() && !Path::new(&out_path).exists() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow!("FFmpeg no pudo reparar el archivo: {}", err));
+        }
+        Ok(out_path)
     }
 
     pub async fn extract_audio_from_video(&self, input_path: &str, output_path: &str, format: &str) -> Result<String> {

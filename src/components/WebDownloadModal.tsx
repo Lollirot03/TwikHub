@@ -279,7 +279,7 @@ export function WebDownloadModal({
                 checked={webModalDownloadThumb}
                 onChange={(e) => setWebModalDownloadThumb(e.target.checked)}
               />
-              <span>Guardar miniatura como archivo de imagen (.jpg)</span>
+              <span>Guardar miniatura (.jpg) y descripción/capítulos (.description)</span>
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
               <input

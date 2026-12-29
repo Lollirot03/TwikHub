@@ -640,7 +640,7 @@ impl WebEngine {
         }
 
         if opts.download_thumbnail {
-            cmd.arg("--write-thumbnail");
+            cmd.arg("--write-thumbnail").arg("--write-description");
         }
 
         if opts.embed_thumbnail {
@@ -748,6 +748,41 @@ impl WebEngine {
         }
 
         Err(anyhow!("Respuesta al actualizar yt-dlp: {}", combined))
+    }
+
+    pub async fn update_gallerydl(&self) -> Result<String> {
+        let mut cmd = Command::new(&self.gallerydl_path);
+        cmd.arg("--update");
+        cmd.kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(output) = cmd.output().await {
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let combined = if stdout.is_empty() { stderr } else { stdout };
+            if output.status.success() || combined.to_lowercase().contains("up to date") {
+                return Ok(if combined.is_empty() {
+                    "gallery-dl ya está actualizado.".to_string()
+                } else {
+                    combined
+                });
+            }
+        }
+        for py_bin in ["python", "py"] {
+            let mut pip_cmd = Command::new(py_bin);
+            pip_cmd.args(["-m", "pip", "install", "--upgrade", "gallery-dl"]);
+            pip_cmd.kill_on_drop(true);
+            #[cfg(windows)]
+            pip_cmd.creation_flags(CREATE_NO_WINDOW);
+            if let Ok(pip_out) = pip_cmd.output().await {
+                if pip_out.status.success() {
+                    let pip_stdout = String::from_utf8_lossy(&pip_out.stdout).trim().to_string();
+                    let last_line = pip_stdout.lines().last().unwrap_or("gallery-dl actualizado vía pip");
+                    return Ok(format!("Actualizado con pip ({}): {}", py_bin, last_line));
+                }
+            }
+        }
+        Err(anyhow!("No se pudo actualizar gallery-dl.exe ni vía pip"))
     }
 
     /// Downloads selected images from web galleries directly to a destination directory
