@@ -144,6 +144,7 @@ export function CustomVideoSurface({
   const [volume, setVolume] = useState<number>(() => loadStoredVolume().volume);
   const [muted, setMuted] = useState<boolean>(() => loadStoredVolume().muted);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [seekStart, setSeekStart] = useState<number>(0);
@@ -174,11 +175,14 @@ export function CustomVideoSurface({
   useEffect(() => {
     if (!url) {
       appliedInitialSeekRef.current = false;
+      setIsBuffering(false);
       setCurrentTime(0);
       setDuration(0);
       setSeekStart(0);
       setSeekEnd(0);
       setBufferedEnd(0);
+    } else {
+      setIsBuffering(true);
     }
   }, [url]);
 
@@ -682,11 +686,15 @@ export function CustomVideoSurface({
               : undefined
           }
           onPlay={() => setIsPlaying(true)}
+          onPlaying={() => setIsBuffering(false)}
+          onWaiting={() => setIsBuffering(true)}
           onPause={() => {
             setIsPlaying(false);
+            setIsBuffering(false);
             setControlsVisible(true);
           }}
           onError={() => {
+            setIsBuffering(false);
             if (!isHls && url && onError) {
               onError("No se pudo reproducir el flujo de vídeo directo en el visor interno.");
             }
@@ -714,6 +722,7 @@ export function CustomVideoSurface({
             }
           }}
           onCanPlay={(e) => {
+            setIsBuffering(false);
             const v = e.currentTarget;
             syncTimelineMetrics(v);
             if (!appliedInitialSeekRef.current && !isLive && initialTimeSeconds && initialTimeSeconds > 0) {
@@ -728,6 +737,40 @@ export function CustomVideoSurface({
           onProgress={(e) => syncTimelineMetrics(e.currentTarget)}
           onTimeUpdate={(e) => syncTimelineMetrics(e.currentTarget)}
         />
+
+        {/* Subtle Buffering / Connecting Indicator */}
+        {isBuffering && url && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              pointerEvents: "none",
+              zIndex: 4,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "7px 14px",
+                borderRadius: "999px",
+                background: "rgba(10, 12, 18, 0.72)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                color: "#e2e8f0",
+                fontSize: "12px",
+                fontWeight: 600,
+                backdropFilter: "blur(6px)",
+              }}
+            >
+              <span className="clips-spinner" style={{ width: "13px", height: "13px", borderWidth: "2px", margin: 0 }} />
+              <span>{isLive ? "Conectando flujo..." : "Cargando vídeo..."}</span>
+            </div>
+          </div>
+        )}
 
         {/* Center OSD Feedback (Volume %, Play/Pause, +/- Seek, Frame Step) */}
         {osd && (

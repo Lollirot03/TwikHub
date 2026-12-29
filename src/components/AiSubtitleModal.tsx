@@ -172,6 +172,7 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
     initialPhrases && initialPhrases.length > 0 ? initialPhrases[0].text : "ESTE CLIP ES ÉPICO"
   );
   const [showSafeZones, setShowSafeZones] = useState<boolean>(true);
+  const [safeZonePlatform, setSafeZonePlatform] = useState<"tiktok" | "youtube">("tiktok");
 
   // Transcript Find & Replace
   const [findQuery, setFindQuery] = useState<string>("");
@@ -2177,6 +2178,10 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                         value={
                           styleConfig.positionY === 0.8 && styleConfig.positionX === 0.5
                             ? "bottom"
+                            : styleConfig.positionY === 0.75 && styleConfig.positionX === 0.5
+                            ? "youtube_shorts"
+                            : styleConfig.positionY === 0.88 && styleConfig.positionX === 0.5
+                            ? "youtube_16_9"
                             : styleConfig.positionY === 0.5 && styleConfig.positionX === 0.5
                             ? "center"
                             : styleConfig.positionY === 0.2 && styleConfig.positionX === 0.5
@@ -2185,12 +2190,25 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                         }
                         onChange={(e) => {
                           const val = e.target.value;
-                          if (val === "bottom") setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.8 }));
-                          else if (val === "center") setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.5 }));
-                          else if (val === "top") setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.2 }));
+                          if (val === "bottom") {
+                            setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.8 }));
+                            setSafeZonePlatform("tiktok");
+                          } else if (val === "youtube_shorts") {
+                            setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.75 }));
+                            setSafeZonePlatform("youtube");
+                          } else if (val === "youtube_16_9") {
+                            setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.88 }));
+                            setSafeZonePlatform("youtube");
+                          } else if (val === "center") {
+                            setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.5 }));
+                          } else if (val === "top") {
+                            setStyleConfig((p) => ({ ...p, positionX: 0.5, positionY: 0.2 }));
+                          }
                         }}
                       >
                         <option value="bottom">Inferior (Zona Segura TikTok / Reels - 80%)</option>
+                        <option value="youtube_shorts">YouTube Shorts (Zona Segura - 75%)</option>
+                        <option value="youtube_16_9">YouTube Horizontal 16:9 (88%)</option>
                         <option value="center">Centro de la pantalla (50%)</option>
                         <option value="top">Superior (20%)</option>
                         <option value="custom">Personalizada (Arrastra libremente en el móvil)</option>
@@ -2298,24 +2316,40 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                 <div className="ai-phone-bg-gradient" />
               )}
 
-              {/* TikTok / Reels Safe Zones (only in 9:16) */}
+              {/* TikTok / Reels / YouTube Shorts Safe Zones (only in 9:16) */}
               {showSafeZones && aspectRatio === "9:16" && (
                 <>
-                  <div className="ai-safe-zone-top">
-                    <span>Zona Segura Superior</span>
+                  <div
+                    className="ai-safe-zone-top"
+                    style={safeZonePlatform === "youtube" ? { height: "10%" } : undefined}
+                  >
+                    <span>{safeZonePlatform === "youtube" ? "Zona Segura Superior (YouTube Shorts)" : "Zona Segura Superior"}</span>
                   </div>
-                  <div className="ai-safe-zone-right" />
-                  <div className="ai-safe-zone-bottom">
-                    <span>Zona Peligrosa (Botones TikTok)</span>
+                  <div
+                    className="ai-safe-zone-right"
+                    style={safeZonePlatform === "youtube" ? { width: "16%" } : undefined}
+                  />
+                  <div
+                    className="ai-safe-zone-bottom"
+                    style={safeZonePlatform === "youtube" ? { height: "22%" } : undefined}
+                  >
+                    <span>{safeZonePlatform === "youtube" ? "Zona Peligrosa (UI YouTube Shorts)" : "Zona Peligrosa (Botones TikTok)"}</span>
                   </div>
                 </>
               )}
 
               {/* Title safe margins for 16:9 */}
               {showSafeZones && aspectRatio === "16:9" && (
-                <div className="ai-safe-zone-16-9" title="Margen seguro de títulos (Title Safe 10%)">
-                  <span>Margen Seguro 16:9</span>
-                </div>
+                <>
+                  <div className="ai-safe-zone-16-9" title="Margen seguro de títulos (Title Safe)">
+                    <span>{safeZonePlatform === "youtube" ? "Margen Seguro YouTube 16:9" : "Margen Seguro 16:9"}</span>
+                  </div>
+                  {safeZonePlatform === "youtube" && (
+                    <div className="ai-safe-zone-bottom" style={{ height: "12%" }}>
+                      <span>Barra de controles YouTube</span>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Real FFmpeg + libass rendered frame overlay (when available and not dragging) */}
@@ -2486,14 +2520,28 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
                 <span>🎯 Usar render exacto FFmpeg en el preview</span>
               </label>
 
-              <label className="ai-checkbox-label" style={{ marginBottom: "6px" }}>
-                <input
-                  type="checkbox"
-                  checked={showSafeZones}
-                  onChange={(e) => setShowSafeZones(e.target.checked)}
-                />
-                <span>Mostrar guías de zonas seguras (TikTok / Reels)</span>
-              </label>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "6px", flexWrap: "wrap" }}>
+                <label className="ai-checkbox-label" style={{ marginBottom: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={showSafeZones}
+                    onChange={(e) => setShowSafeZones(e.target.checked)}
+                  />
+                  <span>Mostrar guías de zonas seguras</span>
+                </label>
+                {showSafeZones && (
+                  <select
+                    className="ai-select"
+                    style={{ width: "auto", padding: "2px 8px", fontSize: "11.5px" }}
+                    value={safeZonePlatform}
+                    onChange={(e) => setSafeZonePlatform(e.target.value as "tiktok" | "youtube")}
+                    title="Plataforma de referencia para las guías de zona segura"
+                  >
+                    <option value="tiktok">TikTok / Reels</option>
+                    <option value="youtube">YouTube / Shorts</option>
+                  </select>
+                )}
+              </div>
 
               <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "6px" }}>
                 <span style={{ fontSize: "12px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>Texto prueba:</span>
@@ -2748,14 +2796,36 @@ export const AiSubtitleModal: React.FC<AiSubtitleModalProps> = ({
 
                 {showSafeZones && aspectRatio === "9:16" && (
                   <>
-                    <div className="ai-safe-zone-top"><span>Zona Segura Superior</span></div>
-                    <div className="ai-safe-zone-right" />
-                    <div className="ai-safe-zone-bottom"><span>Zona Peligrosa (Botones TikTok)</span></div>
+                    <div
+                      className="ai-safe-zone-top"
+                      style={safeZonePlatform === "youtube" ? { height: "10%" } : undefined}
+                    >
+                      <span>{safeZonePlatform === "youtube" ? "Zona Segura Superior (YouTube Shorts)" : "Zona Segura Superior"}</span>
+                    </div>
+                    <div
+                      className="ai-safe-zone-right"
+                      style={safeZonePlatform === "youtube" ? { width: "16%" } : undefined}
+                    />
+                    <div
+                      className="ai-safe-zone-bottom"
+                      style={safeZonePlatform === "youtube" ? { height: "22%" } : undefined}
+                    >
+                      <span>{safeZonePlatform === "youtube" ? "Zona Peligrosa (UI YouTube Shorts)" : "Zona Peligrosa (Botones TikTok)"}</span>
+                    </div>
                   </>
                 )}
 
                 {showSafeZones && aspectRatio === "16:9" && (
-                  <div className="ai-safe-zone-16-9"><span>Margen Seguro 16:9</span></div>
+                  <>
+                    <div className="ai-safe-zone-16-9">
+                      <span>{safeZonePlatform === "youtube" ? "Margen Seguro YouTube 16:9" : "Margen Seguro 16:9"}</span>
+                    </div>
+                    {safeZonePlatform === "youtube" && (
+                      <div className="ai-safe-zone-bottom" style={{ height: "12%" }}>
+                        <span>Barra de controles YouTube</span>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {realPreviewUrl && (
