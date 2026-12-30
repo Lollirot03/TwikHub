@@ -232,7 +232,9 @@ pub fn run() {
                                     let updated = daemon.set_all_enabled(enable).await;
                                     let mut cfg = storage.load_config();
                                     for t in &mut cfg.daemon_targets {
-                                        t.enabled = enable;
+                                        if let Some(u) = updated.iter().find(|u| u.id == t.id) {
+                                            t.enabled = u.enabled;
+                                        }
                                     }
                                     let _ = storage.save_config(&cfg);
                                     let _ = app_c.emit("daemon-targets-updated", &updated);
