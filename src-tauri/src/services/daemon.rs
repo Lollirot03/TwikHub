@@ -205,6 +205,7 @@ pub struct DaemonManager {
     youtube_last_polled: Arc<parking_lot::Mutex<HashMap<String, std::time::Instant>>>,
     youtube_http: reqwest::Client,
     consecutive_failures: Arc<parking_lot::Mutex<HashMap<String, u32>>>,
+    tray_paused_rule_ids: Arc<parking_lot::Mutex<Option<Vec<String>>>>,
 }
 
 impl DaemonManager {
@@ -246,6 +247,7 @@ impl DaemonManager {
                 .build()
                 .unwrap_or_default(),
             consecutive_failures: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            tray_paused_rule_ids: Arc::new(parking_lot::Mutex::new(None)),
         }
     }
 
@@ -257,12 +259,30 @@ impl DaemonManager {
             }
         }
         let mut t = self.targets.lock().await;
-        for target in t.iter_mut() {
-            target.enabled = enabled;
-            if !enabled {
-                target.last_status = Some("⚪ Pausado desde la bandeja".to_string());
-            } else {
-                target.last_status = Some("🔄 Vigilancia reanudada...".to_string());
+        if !enabled {
+            let previously_enabled: Vec<String> = t
+                .iter()
+                .filter(|target| target.enabled)
+                .map(|target| target.id.clone())
+                .collect();
+            *self.tray_paused_rule_ids.lock() = Some(previously_enabled);
+            for target in t.iter_mut() {
+                if target.enabled {
+                    target.enabled = false;
+                    target.last_status = Some("⚪ Pausado desde la bandeja".to_string());
+                }
+            }
+        } else {
+            let saved_ids = self.tray_paused_rule_ids.lock().take();
+            for target in t.iter_mut() {
+                let should_enable = match saved_ids {
+                    Some(ref ids) => ids.contains(&target.id),
+                    None => true,
+                };
+                if should_enable {
+                    target.enabled = true;
+                    target.last_status = Some("🔄 Vigilancia reanudada...".to_string());
+                }
             }
         }
         t.clone()

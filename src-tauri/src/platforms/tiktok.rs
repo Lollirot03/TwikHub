@@ -694,8 +694,11 @@ impl TempCookieFile {
             .join("tmp")
     }
 
-    /// Removes any leftover `twikhub_tk_tmp_*.txt` files from previous forced exits.
+    /// Removes leftover `twikhub_tk_tmp_*.txt` files older than 12 hours (or owned by the current PID)
+    /// so another running TwikHub instance's active cookie file is never deleted.
     pub fn cleanup_stale_files() {
+        let current_prefix = format!("twikhub_tk_tmp_{}_", std::process::id());
+        let max_age = std::time::Duration::from_secs(12 * 3600);
         let dirs_to_scan = [Self::private_tmp_dir(), std::env::temp_dir()];
         for dir in dirs_to_scan {
             if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -703,7 +706,16 @@ impl TempCookieFile {
                     let path = entry.path();
                     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                         if name.starts_with("twikhub_tk_tmp_") && name.ends_with(".txt") {
-                            let _ = std::fs::remove_file(&path);
+                            let is_stale = name.starts_with(&current_prefix)
+                                || entry
+                                    .metadata()
+                                    .ok()
+                                    .and_then(|m| m.modified().ok())
+                                    .and_then(|t| t.elapsed().ok())
+                                    .is_some_and(|age| age >= max_age);
+                            if is_stale {
+                                let _ = std::fs::remove_file(&path);
+                            }
                         }
                     }
                 }

@@ -810,16 +810,55 @@ impl FfmpegEngine {
         Some(cache_dir.join(format!("{:016x}.jpg", hash)))
     }
 
-    /// Extracts video thumbnail at specified timestamp or 10% of duration, scaled for quick preview (cached on disk)
+    fn is_valid_jpeg_bytes(bytes: &[u8]) -> bool {
+        bytes.len() >= 4
+            && bytes[0] == 0xFF
+            && bytes[1] == 0xD8
+            && bytes[bytes.len() - 2] == 0xFF
+            && bytes[bytes.len() - 1] == 0xD9
+    }
+
+    fn prune_thumb_cache(cache_dir: &Path, max_entries: usize) {
+        let Ok(entries) = std::fs::read_dir(cache_dir) else {
+            return;
+        };
+        let mut files: Vec<(PathBuf, std::time::SystemTime)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) != Some("jpg") {
+                    return None;
+                }
+                let mtime = e
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                Some((p, mtime))
+            })
+            .collect();
+        if files.len() <= max_entries {
+            return;
+        }
+        files.sort_by_key(|(_, mtime)| *mtime);
+        let to_remove = files.len() - max_entries;
+        for (old_path, _) in files.into_iter().take(to_remove) {
+            let _ = std::fs::remove_file(old_path);
+        }
+    }
+
+    /// Extracts video thumbnail at specified timestamp or 10% of duration, scaled for quick preview (cached atomically on disk)
     pub async fn extract_video_thumbnail(&self, input: &str, time_seconds: Option<f64>) -> Result<String> {
         let ts = time_seconds.unwrap_or(5.0);
         let resolved = self.resolve_video_path(input);
         let cache_file = Self::thumbnail_cache_path(&resolved, ts);
         if let Some(ref cf) = cache_file {
             if let Ok(cached_bytes) = tokio::fs::read(cf).await {
-                if !cached_bytes.is_empty() {
+                if Self::is_valid_jpeg_bytes(&cached_bytes) {
                     return Ok(format!("data:image/jpeg;base64,{}", base64_encode(&cached_bytes)));
                 }
+                // Corrupt or truncated cache entry: remove it so it gets regenerated
+                let _ = tokio::fs::remove_file(cf).await;
             }
         }
         let mut cmd = self.create_command();
@@ -886,7 +925,16 @@ impl FfmpegEngine {
         }
 
         if let Some(ref cf) = cache_file {
-            let _ = tokio::fs::write(cf, &output.stdout).await;
+            if Self::is_valid_jpeg_bytes(&output.stdout) {
+                let tmp_path = cf.with_extension("jpg.tmp");
+                if tokio::fs::write(&tmp_path, &output.stdout).await.is_ok() {
+                    if tokio::fs::rename(&tmp_path, cf).await.is_err() {
+                        let _ = tokio::fs::remove_file(&tmp_path).await;
+                    } else if let Some(parent) = cf.parent() {
+                        Self::prune_thumb_cache(parent, 500);
+                    }
+                }
+            }
         }
         let b64 = base64_encode(&output.stdout);
         Ok(format!("data:image/jpeg;base64,{}", b64))
@@ -1469,6 +1517,30 @@ mod tests {
         assert!(same_as_input.ends_with("clip (1).mp4"));
         assert_eq!(std::fs::read(&input).unwrap(), b"original-input");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn thumb_cache_validates_jpeg_and_prunes_oldest() {
+        assert!(FfmpegEngine::is_valid_jpeg_bytes(&[0xFF, 0xD8, 0x00, 0xFF, 0xD9]));
+        assert!(!FfmpegEngine::is_valid_jpeg_bytes(&[0xFF, 0xD8, 0x00]));
+        assert!(!FfmpegEngine::is_valid_jpeg_bytes(&[]));
+
+        let dir = std::env::temp_dir().join(format!(
+            "twikhub_thumb_prune_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        for idx in 0..5 {
+            std::fs::write(dir.join(format!("{:04}.jpg", idx)), b"jpg").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        FfmpegEngine::prune_thumb_cache(&dir, 3);
+        let remaining: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(remaining.len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
