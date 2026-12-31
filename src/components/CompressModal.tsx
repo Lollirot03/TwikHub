@@ -544,19 +544,20 @@ export function CompressModal({
         </div>
 
         <div
+          className="tabular-nums"
           style={{
             padding: "14px 18px",
             display: "flex",
             flexDirection: "column",
             gap: "12px",
-            background: "#0f172a",
+            background: "var(--bg-primary)",
             flex: 1,
             minHeight: 0,
             overflowY: "auto",
           }}
         >
           {loading ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "#cbd5e1" }}>
+            <div style={{ padding: "40px", textAlign: "center", color: "var(--text-muted)" }}>
               <div className="clips-spinner" style={{ marginBottom: "10px" }} />
               <div style={{ fontSize: "13px" }}>Analizando stream, resolución, FPS y límite sin pérdida...</div>
             </div>
@@ -725,7 +726,7 @@ export function CompressModal({
                             gap: "5px",
                           }}
                         >
-                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", fontWeight: 600, color: "#e9d5ff" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", fontWeight: 600, color: "var(--text-main)" }}>
                             <span>{smartProgress.stage}</span>
                             <span>{Math.round(smartProgress.percent)}%</span>
                           </div>
@@ -778,7 +779,7 @@ export function CompressModal({
                     style={{
                       padding: "12px",
                       borderRadius: "8px",
-                      background: "rgba(255,255,255,0.03)",
+                      background: "var(--surface-subtle)",
                       border: "1px solid var(--border-color)",
                       display: "flex",
                       flexDirection: "column",

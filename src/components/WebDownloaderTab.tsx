@@ -433,8 +433,14 @@ export function WebDownloaderTab({
           </div>
 
           {feedLoading && (
-            <div style={{ padding: "20px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
-              Cargando últimos vídeos del canal/playlist...
+            <div className="skeleton-grid" aria-busy="true" aria-label="Cargando vídeos del canal">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <div key={n} className="skeleton-card">
+                  <div className="skeleton-shimmer" style={{ width: "100%", aspectRatio: "16/9" }} />
+                  <div className="skeleton-shimmer" style={{ width: "85%", height: "14px" }} />
+                  <div className="skeleton-shimmer" style={{ width: "50%", height: "11px" }} />
+                </div>
+              ))}
             </div>
           )}
 

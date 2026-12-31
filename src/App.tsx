@@ -4,23 +4,34 @@ import { listen } from "@tauri-apps/api/event";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import {
+  Activity,
+  Archive,
   ArrowDown,
   ArrowUp,
   ArrowUpCircle,
   BarChart3,
+  Captions,
   ChevronDown,
   ChevronsUp,
   Crown,
   FolderOpen,
+  Globe,
   GripVertical,
+  Home,
   KeyRound,
+  Layers,
   Minimize2,
   MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Play,
+  Radio,
+  Scissors,
   Search,
   Settings,
   Square,
+  Star,
   Trash2,
   User,
   X,
@@ -176,6 +187,13 @@ export default function App() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isSearchStripOpen, setIsSearchStripOpen] = useState(false);
+  const [isRailCollapsed, setIsRailCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("twikhub_rail_collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [openRowMenuKey, setOpenRowMenuKey] = useState<string | null>(null);
   const [isSearchHistoryOpen, setIsSearchHistoryOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
@@ -6380,7 +6398,6 @@ prev
   }, [shouldPreventSleep]);
 
   const isStudioFocusMode = activeTab === "clip_studio" || activeTab === "subtitles_studio";
-  const isExplorePillar = activeTab === "discover" || activeTab === "web_downloader" || activeTab === "batch";
 
   const enabledModules = useMemo(
     () => ({
@@ -6395,11 +6412,6 @@ prev
   );
   const hasAnyStudioModule =
     enabledModules.clip_studio || enabledModules.subtitles_studio || enabledModules.compressor;
-  const firstStudioTab: typeof activeTab = enabledModules.clip_studio
-    ? "clip_studio"
-    : enabledModules.subtitles_studio
-    ? "subtitles_studio"
-    : "compressor";
 
   useEffect(() => {
     if (
@@ -6566,84 +6578,61 @@ pushRecentSearch(raw);
 
   return (
     <div className={`app-layout theme-${accentTheme} surface-${themeMode}${isStudioFocusMode ? " studio-focus-mode" : ""}`}>
-      {/* TOP-DOCK CANVAS HEADER (No fixed sidebar — 100% canvas width) */}
+      {/* SINGLE-LINE COMPACT TOP BAR (Brand + Universal Search + Utilities) */}
       <header className="top-dock-bar">
-        <button
-          type="button"
-          className="top-dock-brand"
-          onClick={() => {
-            setActiveTab("discover");
-            setChannel(null);
-            setSearchQuery("");
-          }}
-          title="Ir a Explorar (Inicio)"
-        >
-          <img src={appLogo} alt="TwikHub" className="top-dock-brand-img" />
-          <span className="top-dock-brand-name">TwikHub</span>
-        </button>
-
-        <nav className="top-dock-nav" aria-label="Navegación principal">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
           <button
             type="button"
-            className={`top-dock-pill ${
-              activeTab === "discover" || activeTab === "web_downloader" || activeTab === "batch" ? "active" : ""
-            }`}
+            className="modal-close-btn"
+            style={{ width: "30px", height: "30px" }}
             onClick={() => {
-              if (activeTab !== "discover" && activeTab !== "web_downloader" && activeTab !== "batch") {
-                setActiveTab("discover");
-              } else if (channel) {
-                setChannel(null);
-              }
+              setIsRailCollapsed((prev) => {
+                const next = !prev;
+                try {
+                  localStorage.setItem("twikhub_rail_collapsed", next ? "1" : "0");
+                } catch {
+                  // ignore
+                }
+                return next;
+              });
             }}
+            title={isRailCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral"}
           >
-            <span>Explorar</span>
+            {isRailCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
           </button>
-
-          {enabledModules.radar_24_7 && (
-            <button
-              type="button"
-              className={`top-dock-pill ${activeTab === "daemon" || activeTab === "saved" ? "active" : ""}`}
-              onClick={() => {
-                if (activeTab !== "daemon" && activeTab !== "saved") {
-                  setActiveTab("daemon");
-                }
-              }}
-            >
-              <span>Radar 24/7</span>
-              {hasDaemonRecording && <span className="top-dock-badge rec">REC</span>}
-            </button>
-          )}
-
-          {hasAnyStudioModule && (
-            <button
-              type="button"
-              className={`top-dock-pill ${
-                activeTab === "clip_studio" || activeTab === "subtitles_studio" || activeTab === "compressor" ? "active" : ""
-              }`}
-              onClick={() => {
-                if (activeTab !== "clip_studio" && activeTab !== "subtitles_studio" && activeTab !== "compressor") {
-                  setActiveTab(firstStudioTab);
-                }
-              }}
-            >
-              <span>Estudio</span>
-              {(compressPendingOrActiveCount > 0 || standaloneAlphaExporting) && (
-                <span className="top-dock-badge">
-                  {compressPendingOrActiveCount + (standaloneAlphaExporting ? 1 : 0)}
-                </span>
-              )}
-            </button>
-          )}
 
           <button
             type="button"
-            className={`top-dock-pill ${activeTab === "queue" ? "active" : ""}`}
-            onClick={() => setActiveTab("queue")}
+            className="top-dock-brand"
+            onClick={() => {
+              setActiveTab("discover");
+              setChannel(null);
+              setSearchQuery("");
+            }}
+            title="Ir a Explorar (Inicio)"
           >
-            <span>Actividad</span>
-            {activeDownloadCount > 0 && <span className="top-dock-badge">{activeDownloadCount}</span>}
+            <img src={appLogo} alt="TwikHub" className="top-dock-brand-img" />
+            <span className="top-dock-brand-name">TwikHub</span>
           </button>
-        </nav>
+
+          {channel && activeTab === "discover" && (
+            <button
+              type="button"
+              className="back-nav-pill"
+              onClick={() => {
+                setChannel(null);
+                setSearchQuery("");
+              }}
+              title="Volver al Inicio En Vivo"
+            >
+              ← Volver
+            </button>
+          )}
+        </div>
+
+        <div style={{ flex: 1, maxWidth: "560px", minWidth: 0 }}>
+          {renderUniversalSearchForm(true)}
+        </div>
 
         <div className="top-dock-actions">
           {availableUpdate && !updateBannerDismissed && (
@@ -6779,137 +6768,165 @@ pushRecentSearch(raw);
         </div>
       </header>
 
-      {/* Expandable Universal Search & URL Input Strip (when toggled outside Explorar) */}
-      {isSearchStripOpen && !isExplorePillar && (
-        <div className="top-dock-search-strip">
-          {renderUniversalSearchForm(false)}
-        </div>
-      )}
-
-      {/* MAIN CONTENT AREA */}
-      <main className="main-content">
-        {(isLoading || isDetectingHype || webExtracting || batchLoading) && (
-          <div className="global-top-progress-bar" title="Procesando operación en segundo plano..." />
-        )}
-
-        {/* Single-Level Sub-Navigation Tabs per Pillar */}
-        {isExplorePillar && (
-          <div className="section-tabs-bar section-tabs-bar-with-search">
-            <div className="section-tabs-group">
-              {channel && activeTab === "discover" && (
-                <button
-                  type="button"
-                  className="back-nav-pill"
-                  onClick={() => {
-                    setChannel(null);
-                    setSearchQuery("");
-                  }}
-                  title="Volver al Inicio En Vivo"
-                >
-                  ← Volver
-                </button>
-              )}
+      <div className="app-body-shell">
+        <aside className={`left-rail ${isRailCollapsed ? "is-collapsed" : ""}`} aria-label="Navegación lateral">
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+            <div className="left-rail-group-label">Explorar</div>
+            <button
+              type="button"
+              className={`left-rail-item ${activeTab === "discover" ? "active" : ""}`}
+              onClick={() => {
+                setActiveTab("discover");
+                if (activeTab === "discover" && channel) setChannel(null);
+              }}
+              title="Inicio En Vivo"
+            >
+              <Home size={16} />
+              <span className="left-rail-item-label">Inicio En Vivo</span>
+            </button>
+            {enabledModules.web_downloader && (
               <button
                 type="button"
-                className={`section-tab ${activeTab === "discover" ? "active" : ""}`}
-                onClick={() => {
-                  setActiveTab("discover");
-                  if (activeTab === "discover" && channel) {
-                    setChannel(null);
+                className={`left-rail-item ${activeTab === "web_downloader" ? "active" : ""}`}
+                onClick={() => setActiveTab("web_downloader")}
+                title="Web & Redes"
+              >
+                <Globe size={16} />
+                <span className="left-rail-item-label">Web &amp; Redes</span>
+              </button>
+            )}
+            {enabledModules.batch_downloader && (
+              <button
+                type="button"
+                className={`left-rail-item ${activeTab === "batch" ? "active" : ""}`}
+                onClick={() => setActiveTab("batch")}
+                title="Descarga por Lotes"
+              >
+                <Layers size={16} />
+                <span className="left-rail-item-label">Descarga por Lotes</span>
+              </button>
+            )}
+
+            {enabledModules.radar_24_7 && (
+              <>
+                <div className="left-rail-divider" />
+                <div className="left-rail-group-label">Automatización</div>
+                <button
+                  type="button"
+                  className={`left-rail-item ${activeTab === "daemon" ? "active" : ""}`}
+                  onClick={() => setActiveTab("daemon")}
+                  title={
+                    hasDaemonRecording
+                      ? `Radar 24/7 • ${Object.keys(daemonProgressMap).length || 1} grabando`
+                      : "Radar 24/7"
                   }
-                }}
-              >
-                <span>Inicio En Vivo</span>
-              </button>
-              {enabledModules.web_downloader && (
+                >
+                  <Radio size={16} />
+                  <span className="left-rail-item-label">Radar 24/7</span>
+                  {hasDaemonRecording && (
+                    <span className="left-rail-badge rec">
+                      {isRailCollapsed ? Object.keys(daemonProgressMap).length || 1 : "REC"}
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
-                  className={`section-tab ${activeTab === "web_downloader" ? "active" : ""}`}
-                  onClick={() => setActiveTab("web_downloader")}
+                  className={`left-rail-item ${activeTab === "saved" ? "active" : ""}`}
+                  onClick={() => setActiveTab("saved")}
+                  title="Canales Seguidos"
                 >
-                  <span>Web &amp; Redes</span>
+                  <Star size={16} />
+                  <span className="left-rail-item-label">Canales Seguidos</span>
+                  {config?.saved_channels && config.saved_channels.length > 0 && (
+                    <span className="left-rail-badge is-static">{config.saved_channels.length}</span>
+                  )}
                 </button>
-              )}
-              {enabledModules.batch_downloader && (
-                <button
-                  type="button"
-                  className={`section-tab ${activeTab === "batch" ? "active" : ""}`}
-                  onClick={() => setActiveTab("batch")}
-                >
-                  <span>Descarga por Lotes</span>
-                </button>
-              )}
-            </div>
-            <div className="section-tabs-search-slot">
-              {renderUniversalSearchForm(true)}
-            </div>
-          </div>
-        )}
-        {(activeTab === "daemon" || activeTab === "saved") && (
-          <div className="section-tabs-bar">
+              </>
+            )}
+
+            {hasAnyStudioModule && (
+              <>
+                <div className="left-rail-divider" />
+                <div className="left-rail-group-label">Estudio</div>
+                {enabledModules.clip_studio && (
+                  <button
+                    type="button"
+                    className={`left-rail-item ${activeTab === "clip_studio" ? "active" : ""}`}
+                    onClick={() => setActiveTab("clip_studio")}
+                    title="Clips 9:16"
+                  >
+                    <Scissors size={16} />
+                    <span className="left-rail-item-label">Clips 9:16</span>
+                  </button>
+                )}
+                {enabledModules.subtitles_studio && (
+                  <button
+                    type="button"
+                    className={`left-rail-item ${activeTab === "subtitles_studio" ? "active" : ""}`}
+                    onClick={() => setActiveTab("subtitles_studio")}
+                    title={
+                      standaloneAlphaExporting
+                        ? "Subtítulos Alfa (SRT) • Exportando 1"
+                        : "Subtítulos Alfa (SRT)"
+                    }
+                  >
+                    <Captions size={16} />
+                    <span className="left-rail-item-label">Subtítulos Alfa</span>
+                    {standaloneAlphaExporting && (
+                      <span className="left-rail-badge rec">{isRailCollapsed ? 1 : "●"}</span>
+                    )}
+                  </button>
+                )}
+                {enabledModules.compressor && (
+                  <button
+                    type="button"
+                    className={`left-rail-item ${activeTab === "compressor" ? "active" : ""}`}
+                    onClick={() => setActiveTab("compressor")}
+                    title="Compresor Pro"
+                  >
+                    <Archive size={16} />
+                    <span className="left-rail-item-label">Compresor Pro</span>
+                    {compressPendingOrActiveCount > 0 && (
+                      <span className="left-rail-badge">{compressPendingOrActiveCount}</span>
+                    )}
+                  </button>
+                )}
+              </>
+            )}
+
+            <div className="left-rail-divider" />
+            <div className="left-rail-group-label">Biblioteca</div>
             <button
               type="button"
-              className={`section-tab ${activeTab === "daemon" ? "active" : ""}`}
-              onClick={() => setActiveTab("daemon")}
+              className={`left-rail-item ${activeTab === "queue" ? "active" : ""}`}
+              onClick={() => setActiveTab("queue")}
+              title="Actividad y Biblioteca"
             >
-              <span>Vigilancia &amp; Reglas 24/7</span>
-              {hasDaemonRecording && (
-                <span className="section-tab-count" style={{ background: "rgba(239, 68, 68, 0.2)", color: "#f87171" }}>
-                  REC
-                </span>
-              )}
+              <Activity size={16} />
+              <span className="left-rail-item-label">Actividad</span>
+              {activeDownloadCount > 0 && <span className="left-rail-badge">{activeDownloadCount}</span>}
             </button>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+            <div className="left-rail-divider" />
             <button
               type="button"
-              className={`section-tab ${activeTab === "saved" ? "active" : ""}`}
-              onClick={() => setActiveTab("saved")}
+              className={`left-rail-item ${activeTab === "settings" ? "active" : ""}`}
+              onClick={() => setActiveTab("settings")}
+              title="Ajustes & Temas"
             >
-              <span>Canales Seguidos</span>
-              {config?.saved_channels && config.saved_channels.length > 0 && (
-                <span className="section-tab-count">{config.saved_channels.length}</span>
-              )}
+              <Settings size={16} />
+              <span className="left-rail-item-label">Ajustes &amp; Temas</span>
             </button>
           </div>
-        )}
-        {(activeTab === "clip_studio" || activeTab === "subtitles_studio" || activeTab === "compressor") && hasAnyStudioModule && (
-          <div className="section-tabs-bar">
-            {enabledModules.clip_studio && (
-              <button
-                type="button"
-                className={`section-tab ${activeTab === "clip_studio" ? "active" : ""}`}
-                onClick={() => setActiveTab("clip_studio")}
-              >
-                <span>Clips 9:16</span>
-              </button>
-            )}
-            {enabledModules.subtitles_studio && (
-              <button
-                type="button"
-                className={`section-tab ${activeTab === "subtitles_studio" ? "active" : ""}`}
-                onClick={() => setActiveTab("subtitles_studio")}
-              >
-                <span>Subtítulos Alfa (SRT)</span>
-                {standaloneAlphaExporting && (
-                  <span className="section-tab-count" title="Exportación Alfa en curso">
-                    ●
-                  </span>
-                )}
-              </button>
-            )}
-            {enabledModules.compressor && (
-              <button
-                type="button"
-                className={`section-tab ${activeTab === "compressor" ? "active" : ""}`}
-                onClick={() => setActiveTab("compressor")}
-              >
-                <span>Compresor Pro</span>
-                {compressPendingOrActiveCount > 0 && (
-                  <span className="section-tab-count">{compressPendingOrActiveCount}</span>
-                )}
-              </button>
-            )}
-          </div>
-        )}
+        </aside>
+
+        {/* MAIN CONTENT AREA */}
+        <main className="main-content">
+          {(isLoading || isDetectingHype || webExtracting || batchLoading) && (
+            <div className="global-top-progress-bar" title="Procesando operación en segundo plano..." />
+          )}
 
         <div className="content-body">
           <Suspense fallback={<div style={{ padding: "24px", color: "var(--text-muted)", fontSize: "13px" }}>Cargando módulo...</div>}>
@@ -10835,6 +10852,7 @@ pushRecentSearch(raw);
           </Suspense>
         </div>
       </main>
+      </div>
 
       <Suspense fallback={null}>
       {/* ========================================================================= */}
@@ -11296,6 +11314,70 @@ pushRecentSearch(raw);
           }
         }}
       />
+
+      {/* Sleek Bottom Status Bar */}
+      <footer className="app-status-bar" aria-label="Estado global">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+          {(() => {
+            const activeRecs = Object.keys(daemonProgressMap).length;
+            const activeDl = Object.values(downloads).filter((d) => !d.is_finished).length;
+            const activeComp = compressQueue.filter((j) => j.status === "compressing").length;
+            const pendingComp = compressQueue.filter((j) => j.status === "pending").length;
+            return (
+              <>
+                <button
+                  type="button"
+                  className="app-status-pill"
+                  onClick={() => setActiveTab("daemon")}
+                  title="Ir a Radar 24/7"
+                >
+                  {activeRecs > 0 ? <span className="live-pulse-dot" /> : <span>📡</span>}
+                  <span>{activeRecs > 0 ? `Grabando: ${activeRecs}` : "Radar en espera"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="app-status-pill"
+                  onClick={() => setActiveTab("compressor")}
+                  title="Ir al Compresor"
+                >
+                  <span>🗜️</span>
+                  <span>
+                    {activeComp > 0
+                      ? `Comprimiendo${pendingComp > 0 ? ` (+${pendingComp} en cola)` : ""}`
+                      : pendingComp > 0
+                      ? `Cola compresor: ${pendingComp}`
+                      : "Compresor libre"}
+                  </span>
+                </button>
+                {activeDl > 0 && (
+                  <button
+                    type="button"
+                    className="app-status-pill"
+                    onClick={() => setActiveTab("queue")}
+                    title="Ir a Actividad"
+                  >
+                    <span>⬇️</span>
+                    <span>Descargando: {activeDl}</span>
+                  </button>
+                )}
+              </>
+            );
+          })()}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+          <button
+            type="button"
+            className="app-status-pill"
+            onClick={() => setIsCommandPaletteOpen(true)}
+            title="Abrir Paleta de Comandos (Ctrl+K)"
+          >
+            <span>⌘ Ctrl+K</span>
+          </button>
+          <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>
+            TwikHub v1.0.27
+          </span>
+        </div>
+      </footer>
 
       {/* Toast Notifications */}
       <ToastContainer

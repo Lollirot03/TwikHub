@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Edit3, FolderOpen, Save, X } from "lucide-react";
 import { OutputFormatOption, WatchTarget } from "../types/twikhub";
@@ -19,6 +20,7 @@ export function DaemonEditModal({
   onSave,
   onClose,
 }: DaemonEditModalProps) {
+  const [section, setSection] = useState<"general" | "filters" | "post">("general");
   if (!rule) return null;
   const isYoutube = rule.platform === "youtube";
 
@@ -45,11 +47,43 @@ export function DaemonEditModal({
             display: "flex",
             flexDirection: "column",
             gap: "12px",
-            background: "#0f172a",
+            background: "var(--bg-primary)",
             maxHeight: "76vh",
             overflowY: "auto",
           }}
         >
+          <div className="modal-section-tabs" role="tablist" aria-label="Secciones de la regla">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "general"}
+              className={`modal-section-tab ${section === "general" ? "active" : ""}`}
+              onClick={() => setSection("general")}
+            >
+              ⚙️ General
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "filters"}
+              className={`modal-section-tab ${section === "filters" ? "active" : ""}`}
+              onClick={() => setSection("filters")}
+            >
+              🔍 Filtros y Carpeta
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "post"}
+              className={`modal-section-tab ${section === "post" ? "active" : ""}`}
+              onClick={() => setSection("post")}
+            >
+              ⚡ Post-proceso
+            </button>
+          </div>
+
+          {section === "general" && (
+          <>
           {/* Active / Paused Switch + Channel + Platform + Quality */}
           <label
             style={{
@@ -260,16 +294,21 @@ export function DaemonEditModal({
           </div>
 
           {!isYoutube && (
-            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer", padding: "6px 10px", borderRadius: "6px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+            <label className="modern-switch" style={{ fontSize: "12px", padding: "8px 10px", borderRadius: "8px", background: "var(--surface-subtle)", border: "1px solid var(--border-subtle)" }}>
               <input
                 type="checkbox"
                 checked={Boolean(rule.stable_sync)}
                 onChange={(e) => onChange({ ...rule, stable_sync: e.target.checked })}
               />
+              <span className="modern-switch-track" aria-hidden="true" />
               <span>🛡️ Modo edición estable (normalizar CFR + resincronizar audio)</span>
             </label>
           )}
+          </>
+          )}
 
+          {section === "filters" && (
+          <>
           {/* Game Filter (Streams only) */}
           {!isYoutube && (
           <div>
@@ -455,35 +494,41 @@ export function DaemonEditModal({
             </div>
           </div>
 
+          </>
+          )}
+
           {/* Chained Post-Processing Rules */}
+          {section === "post" && (
           <div
             style={{
-              padding: "10px 12px",
-              background: "var(--bg-secondary)",
-              borderRadius: "8px",
+              padding: "12px",
+              background: "var(--surface-subtle)",
+              borderRadius: "10px",
               border: "1px solid var(--border-color)",
               display: "flex",
               flexDirection: "column",
-              gap: "8px",
+              gap: "10px",
             }}
           >
             <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--accent-theme)" }}>
               Post-proceso automático al terminar el directo
             </div>
-            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+            <label className="modern-switch" style={{ fontSize: "12px" }}>
               <input
                 type="checkbox"
                 checked={Boolean(rule.auto_organize_by_category)}
                 onChange={(e) => onChange({ ...rule, auto_organize_by_category: e.target.checked })}
               />
+              <span className="modern-switch-track" aria-hidden="true" />
               <span>Organizar en subcarpeta según juego/categoría</span>
             </label>
-            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+            <label className="modern-switch" style={{ fontSize: "12px" }}>
               <input
                 type="checkbox"
                 checked={Boolean(rule.auto_transcribe_srt)}
                 onChange={(e) => onChange({ ...rule, auto_transcribe_srt: e.target.checked })}
               />
+              <span className="modern-switch-track" aria-hidden="true" />
               <span>Generar transcripción .srt/.ass en segundo plano (Whisper)</span>
             </label>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -503,6 +548,7 @@ export function DaemonEditModal({
               </select>
             </div>
           </div>
+          )}
         </div>
 
         <div className="video-preview-footer">
