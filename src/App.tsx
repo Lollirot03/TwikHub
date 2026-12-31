@@ -11374,7 +11374,7 @@ pushRecentSearch(raw);
             <span>⌘ Ctrl+K</span>
           </button>
           <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>
-            TwikHub v1.0.27
+            TwikHub v1.0.28
           </span>
         </div>
       </footer>
