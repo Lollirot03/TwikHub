@@ -8840,6 +8840,16 @@ pre,
   opacity: 1;
 }
 
+.multiview-tile-overlay {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.multiview-tile:hover .multiview-tile-overlay,
+.multiview-tile:focus-within .multiview-tile-overlay {
+  opacity: 1;
+}
+
 
 
 

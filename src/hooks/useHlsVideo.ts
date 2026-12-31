@@ -36,12 +36,34 @@ export function useHlsVideo({
     let networkRetries = 0;
     let mediaRecovered = false;
     let jumpedToLiveEdge = false;
+    const t0 = performance.now();
+    let loggedLevel = false;
+    let loggedFragLoad = false;
+    let loggedFragLoaded = false;
+    let loggedLoadedData = false;
+    let loggedPlaying = false;
+
+    const onLoadedDataTiming = () => {
+      if (loggedLoadedData) return;
+      loggedLoadedData = true;
+      console.info(`[player-timing] loadeddata=${(performance.now() - t0).toFixed(1)}ms isHls=${isHls}`);
+    };
+    const onPlayingTiming = () => {
+      if (loggedPlaying) return;
+      loggedPlaying = true;
+      console.info(`[player-timing] playing=${(performance.now() - t0).toFixed(1)}ms isHls=${isHls}`);
+    };
+    videoEl.addEventListener("loadeddata", onLoadedDataTiming);
+    videoEl.addEventListener("playing", onPlayingTiming);
 
     if (isHls) {
       if (Hls.isSupported()) {
         hls = new Hls({
           loader: TauriHlsLoader as any,
-          enableWorker: false,
+          enableWorker: true,
+          startFragPrefetch: true,
+          capLevelToPlayerSize: true,
+          abrEwmaDefaultEstimate: 5_000_000,
           lowLatencyMode: isLive && !isDvrLive,
           backBufferLength: isLive ? 1800 : 90,
           maxBufferLength: isDvrLive ? 60 : 30,
@@ -50,8 +72,31 @@ export function useHlsVideo({
         hls.loadSource(url);
         hls.attachMedia(videoEl);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          console.info(`[player-timing] master_manifest_parsed=${(performance.now() - t0).toFixed(1)}ms`);
           videoEl.playbackRate = playbackRate;
           videoEl.play().catch(() => {});
+        });
+        hls.on(Hls.Events.LEVEL_LOADED, () => {
+          if (!loggedLevel) {
+            loggedLevel = true;
+            console.info(`[player-timing] quality_playlist_loaded=${(performance.now() - t0).toFixed(1)}ms`);
+          }
+        });
+        hls.on(Hls.Events.FRAG_LOADING, (_ev, data) => {
+          if (!loggedFragLoad) {
+            loggedFragLoad = true;
+            console.info(
+              `[player-timing] first_frag_loading=${(performance.now() - t0).toFixed(1)}ms sn=${data?.frag?.sn ?? "?"}`
+            );
+          }
+        });
+        hls.on(Hls.Events.FRAG_LOADED, (_ev, data) => {
+          if (!loggedFragLoaded) {
+            loggedFragLoaded = true;
+            console.info(
+              `[player-timing] first_frag_loaded=${(performance.now() - t0).toFixed(1)}ms sn=${data?.frag?.sn ?? "?"}`
+            );
+          }
         });
         hls.on(Hls.Events.LEVEL_UPDATED, () => {
           if (!isDvrLive || jumpedToLiveEdge) return;
@@ -61,6 +106,7 @@ export function useHlsVideo({
             if (end - start > 15 && videoEl.currentTime < end - 30) {
               videoEl.currentTime = Math.max(start, end - 4);
               jumpedToLiveEdge = true;
+              console.info(`[player-timing] dvr_edge_jump=${(performance.now() - t0).toFixed(1)}ms`);
             }
           }
         });
@@ -93,6 +139,8 @@ export function useHlsVideo({
     }
 
     return () => {
+      videoEl.removeEventListener("loadeddata", onLoadedDataTiming);
+      videoEl.removeEventListener("playing", onPlayingTiming);
       if (hls) {
         hls.destroy();
       }

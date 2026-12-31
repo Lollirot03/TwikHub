@@ -18,6 +18,9 @@ interface FollowingTabProps {
   onRefresh: () => void;
   onSelectChannel: (name: string, platform: "twitch" | "kick" | "tiktok") => void;
   onPlayLiveChannel: (channel: SavedChannelLiveStatus) => void;
+  onPreloadLiveChannel?: (channel: SavedChannelLiveStatus) => void;
+  onCancelPreload?: () => void;
+  onAddToMultiView?: (channel: SavedChannelLiveStatus) => void;
   onOpenBrowserUrl: (url: string) => void;
   onAddToRadar?: (name: string, platform: "twitch" | "kick" | "tiktok") => void;
   onRemoveChannel: (name: string, platform: string) => void;
@@ -44,6 +47,9 @@ export function FollowingTab({
   onRefresh,
   onSelectChannel,
   onPlayLiveChannel,
+  onPreloadLiveChannel,
+  onCancelPreload,
+  onAddToMultiView,
   onOpenBrowserUrl,
   onAddToRadar,
   onRemoveChannel,
@@ -197,6 +203,10 @@ export function FollowingTab({
               className={`following-card ${c.is_live ? "is-live" : ""}`}
               role="button"
               tabIndex={0}
+              onMouseEnter={() => { if (c.is_live) onPreloadLiveChannel?.(c); }}
+              onMouseLeave={() => { if (c.is_live) onCancelPreload?.(); }}
+              onFocus={() => { if (c.is_live) onPreloadLiveChannel?.(c); }}
+              onBlur={() => { if (c.is_live) onCancelPreload?.(); }}
               onClick={() => onSelectChannel(c.name, c.platform as "twitch" | "kick")}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -298,6 +308,20 @@ export function FollowingTab({
               )}
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px", gap: "6px" }}>
+                {c.is_live && onAddToMultiView && (
+                  <button
+                    type="button"
+                    className="btn-thumb-save"
+                    style={{ padding: "4px 8px", fontSize: "11.5px" }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAddToMultiView(c);
+                    }}
+                    title="Añadir este directo a Vista Múltiple"
+                  >
+                    + Multi
+                  </button>
+                )}
                 {c.is_live && (
                   <button
                     type="button"

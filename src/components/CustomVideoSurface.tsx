@@ -3,6 +3,7 @@ import {
   Maximize2,
   Minimize2,
   Pause,
+  PictureInPicture2,
   Play,
   RotateCcw,
   SkipBack,
@@ -13,6 +14,7 @@ import {
 import { useHlsVideo } from "../hooks/useHlsVideo";
 import { formatSeconds } from "../utils/formatters";
 import { StreamQuality } from "../types/twikhub";
+import { shouldShowPipButton } from "../utils/playerFeatures";
 
 const VOLUME_STORAGE_KEY = "twikhub_player_volume";
 const MUTED_STORAGE_KEY = "twikhub_player_muted";
@@ -80,6 +82,21 @@ export interface CustomVideoControlHandle {
   captureCanvasPng: (aspectMode: "original" | "16:9" | "9:16") => string | null;
 }
 
+export function mapTransmuxTime(seekOffsetSec: number, videoCurrentTime: number): number {
+  const off = Number.isFinite(seekOffsetSec) ? seekOffsetSec : 0;
+  const cur = Number.isFinite(videoCurrentTime) ? videoCurrentTime : 0;
+  return Math.max(0, off + cur);
+}
+
+export interface SeekSpriteData {
+  data_url: string;
+  cols: number;
+  rows: number;
+  thumb_w: number;
+  thumb_h: number;
+  interval_sec: number;
+}
+
 interface CustomVideoSurfaceProps {
   url: string | null;
   isHls: boolean;
@@ -93,6 +110,14 @@ interface CustomVideoSurfaceProps {
   zoomLevel?: number;
   markers?: CustomVideoMarker[];
   markRange?: { start: number | null; end: number | null };
+  knownDurationSeconds?: number;
+  transmuxSeekOffsetSeconds?: number;
+  onTransmuxSeek?: (targetSeconds: number) => void;
+  isAudioOnly?: boolean;
+  audioOnlyPosterUrl?: string;
+  audioOnlyTitle?: string;
+  seekSprite?: SeekSpriteData | null;
+  onPipError?: (msg: string) => void;
   playerControlRef?: React.MutableRefObject<CustomVideoControlHandle | null>;
   onTimeUpdateSeconds?: (currentTime: number, duration: number) => void;
   onShortcutAction?: (action: "mark_in" | "mark_out" | "bookmark" | "grab_frame") => void;
@@ -124,6 +149,14 @@ export function CustomVideoSurface({
   zoomLevel = 1,
   markers,
   markRange,
+  knownDurationSeconds,
+  transmuxSeekOffsetSeconds = 0,
+  onTransmuxSeek,
+  isAudioOnly = false,
+  audioOnlyPosterUrl,
+  audioOnlyTitle,
+  seekSprite,
+  onPipError,
   playerControlRef,
   onTimeUpdateSeconds,
   onShortcutAction,
@@ -152,6 +185,7 @@ export function CustomVideoSurface({
   const [bufferedEnd, setBufferedEnd] = useState<number>(0);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [isPipActive, setIsPipActive] = useState<boolean>(false);
   const [isDraggingVol, setIsDraggingVol] = useState<boolean>(false);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
   const [hoverInfo, setHoverInfo] = useState<{ pct: number; time: number } | null>(null);
@@ -198,11 +232,21 @@ export function CustomVideoSurface({
 
   const syncTimelineMetrics = useCallback(
     (v: HTMLVideoElement) => {
-      setCurrentTime(v.currentTime);
-      const dur = Number.isFinite(v.duration) ? v.duration : 0;
+      const isTransmuxMode = Boolean(onTransmuxSeek);
+      const absTime = isTransmuxMode
+        ? mapTransmuxTime(transmuxSeekOffsetSeconds, v.currentTime)
+        : v.currentTime;
+      setCurrentTime(absTime);
+      const rawDur = Number.isFinite(v.duration) ? v.duration : 0;
+      const dur = isTransmuxMode && knownDurationSeconds && knownDurationSeconds > 0
+        ? knownDurationSeconds
+        : rawDur;
       if (dur > 0) setDuration(dur);
-      onTimeUpdateSeconds?.(v.currentTime, dur);
-      if (v.seekable && v.seekable.length > 0) {
+      onTimeUpdateSeconds?.(absTime, dur);
+      if (isTransmuxMode && dur > 0) {
+        setSeekStart(0);
+        setSeekEnd(dur);
+      } else if (v.seekable && v.seekable.length > 0) {
         const sStart = v.seekable.start(0);
         const sEnd = v.seekable.end(v.seekable.length - 1);
         setSeekStart(sStart);
@@ -212,10 +256,11 @@ export function CustomVideoSurface({
         setSeekEnd(dur);
       }
       if (v.buffered && v.buffered.length > 0) {
-        setBufferedEnd(v.buffered.end(v.buffered.length - 1));
+        const bufEnd = v.buffered.end(v.buffered.length - 1);
+        setBufferedEnd(isTransmuxMode ? mapTransmuxTime(transmuxSeekOffsetSeconds, bufEnd) : bufEnd);
       }
     },
-    [onTimeUpdateSeconds]
+    [onTimeUpdateSeconds, onTransmuxSeek, transmuxSeekOffsetSeconds, knownDurationSeconds]
   );
 
   useEffect(() => {
@@ -279,6 +324,38 @@ export function CustomVideoSurface({
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const onEnterPip = () => setIsPipActive(true);
+    const onLeavePip = () => setIsPipActive(false);
+    vid.addEventListener("enterpictureinpicture", onEnterPip);
+    vid.addEventListener("leavepictureinpicture", onLeavePip);
+    return () => {
+      vid.removeEventListener("enterpictureinpicture", onEnterPip);
+      vid.removeEventListener("leavepictureinpicture", onLeavePip);
+      if (document.pictureInPictureElement === vid) {
+        document.exitPictureInPicture().catch(() => {});
+      }
+    };
+  }, [url]);
+
+  const togglePip = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (document.pictureInPictureElement === vid) {
+      document.exitPictureInPicture().catch(() => {});
+      return;
+    }
+    if (typeof vid.requestPictureInPicture === "function") {
+      vid.requestPictureInPicture().catch((err) => {
+        onPipError?.(`No se pudo activar PiP: ${String(err?.message || err)}`);
+      });
+    } else {
+      onPipError?.("Picture-in-Picture no está disponible en este visor.");
+    }
+  }, [onPipError]);
+
   const applyVolume = useCallback(
     (nextVol: number, nextMuted?: boolean, showOsdMsg = false) => {
       const clamped = Math.max(0, Math.min(1, Number(nextVol.toFixed(2))));
@@ -330,6 +407,15 @@ export function CustomVideoSurface({
     (delta: number) => {
       const vid = videoRef.current;
       if (!vid) return;
+      if (onTransmuxSeek && knownDurationSeconds && knownDurationSeconds > 0) {
+        const curAbs = mapTransmuxTime(transmuxSeekOffsetSeconds, vid.currentTime);
+        const next = Math.max(0, Math.min(knownDurationSeconds, curAbs + delta));
+        setCurrentTime(next);
+        onTransmuxSeek(next);
+        flashOsd(delta < 0 ? "⏪" : "⏩", `${delta > 0 ? "+" : ""}${delta}s`);
+        showControlsTemporarily();
+        return;
+      }
       const hasSeekable = vid.seekable && vid.seekable.length > 0;
       const minT = hasSeekable ? vid.seekable.start(0) : 0;
       const maxT = hasSeekable
@@ -345,7 +431,7 @@ export function CustomVideoSurface({
       flashOsd(delta < 0 ? "⏪" : "⏩", `${delta > 0 ? "+" : ""}${delta}s`);
       showControlsTemporarily();
     },
-    [isLive, flashOsd, showControlsTemporarily]
+    [isLive, flashOsd, showControlsTemporarily, onTransmuxSeek, knownDurationSeconds, transmuxSeekOffsetSeconds]
   );
 
   const jumpToLiveEdge = useCallback(() => {
@@ -396,6 +482,15 @@ export function CustomVideoSurface({
       seekTo: (seconds: number) => {
         const vid = videoRef.current;
         if (!vid) return;
+        if (onTransmuxSeek) {
+          const maxD = knownDurationSeconds && knownDurationSeconds > 0 ? knownDurationSeconds : 0;
+          const safe = maxD > 0 ? Math.max(0, Math.min(maxD, seconds)) : Math.max(0, seconds);
+          setCurrentTime(safe);
+          onTimeUpdateSeconds?.(safe, maxD);
+          onTransmuxSeek(safe);
+          showControlsTemporarily();
+          return;
+        }
         const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
         const safe = dur > 0 ? Math.max(0, Math.min(dur, seconds)) : Math.max(0, seconds);
         vid.currentTime = safe;
@@ -404,8 +499,14 @@ export function CustomVideoSurface({
         showControlsTemporarily();
       },
       stepFrame,
-      getCurrentTime: () => videoRef.current?.currentTime ?? 0,
+      getCurrentTime: () => {
+        const raw = videoRef.current?.currentTime ?? 0;
+        return onTransmuxSeek ? mapTransmuxTime(transmuxSeekOffsetSeconds, raw) : raw;
+      },
       getDuration: () => {
+        if (onTransmuxSeek && knownDurationSeconds && knownDurationSeconds > 0) {
+          return knownDurationSeconds;
+        }
         const d = videoRef.current?.duration;
         return d && Number.isFinite(d) ? d : 0;
       },
@@ -598,10 +699,15 @@ export function CustomVideoSurface({
       const pct = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
       const target = seekStart + pct * rangeSpan;
       const safeTarget = isLive ? Math.min(target, Math.max(seekStart, seekEnd - 0.5)) : target;
+      if (onTransmuxSeek) {
+        setCurrentTime(safeTarget);
+        onTransmuxSeek(safeTarget);
+        return;
+      }
       vid.currentTime = safeTarget;
       setCurrentTime(safeTarget);
     },
-    [rangeSpan, seekStart, seekEnd, isLive]
+    [rangeSpan, seekStart, seekEnd, isLive, onTransmuxSeek]
   );
 
   useEffect(() => {
@@ -772,6 +878,78 @@ export function CustomVideoSurface({
           </div>
         )}
 
+        {/* PiP Active Status Overlay */}
+        {isPipActive && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              background: "rgba(10, 12, 18, 0.85)",
+              color: "#e2e8f0",
+              zIndex: 5,
+            }}
+          >
+            <PictureInPicture2 size={28} />
+            <div style={{ fontSize: "13px", fontWeight: 600 }}>Reproduciendo en PiP</div>
+            <button
+              type="button"
+              className="ai-btn-secondary"
+              style={{ padding: "5px 12px", fontSize: "12px" }}
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePip();
+              }}
+            >
+              Volver aquí
+            </button>
+          </div>
+        )}
+
+        {/* Audio-Only Mode Overlay */}
+        {isAudioOnly && !isPipActive && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              padding: "16px",
+              background: "radial-gradient(circle at center, rgba(145,70,255,0.16), rgba(10,12,18,0.96))",
+              color: "#f1f5f9",
+              zIndex: 4,
+              textAlign: "center",
+            }}
+          >
+            {audioOnlyPosterUrl && (
+              <img
+                src={audioOnlyPosterUrl}
+                alt={audioOnlyTitle || "Solo audio"}
+                style={{
+                  width: compact ? "56px" : "88px",
+                  height: compact ? "56px" : "88px",
+                  borderRadius: "50%",
+                  objectFit: "cover",
+                  border: "2px solid var(--accent-theme, #9146ff)",
+                }}
+              />
+            )}
+            <div style={{ fontSize: compact ? "12px" : "14px", fontWeight: 700, maxWidth: "90%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {audioOnlyTitle || "Solo audio"}
+            </div>
+            <div style={{ fontSize: "11.5px", color: "#94a3b8" }}>
+              🎧 Modo Solo Audio activo (ahorro de CPU y datos)
+            </div>
+          </div>
+        )}
+
         {/* Center OSD Feedback (Volume %, Play/Pause, +/- Seek, Frame Step) */}
         {osd && (
           <div key={osd.key} className="custom-player-osd">
@@ -803,12 +981,33 @@ export function CustomVideoSurface({
             }}
           >
             {hoverInfo && !compact && (
-              <div className="custom-player-seek-tooltip" style={{ left: `${hoverInfo.pct}%` }}>
-                {isLive
-                  ? `${formatSeconds(hoverInfo.time)} • ${
-                      seekEnd - hoverInfo.time <= 10 ? "En vivo" : formatLagCompact(seekEnd - hoverInfo.time)
-                    }`
-                  : formatSeconds(hoverInfo.time)}
+              <div className="custom-player-seek-tooltip" style={{ left: `${hoverInfo.pct}%`, display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
+                {!isLive && seekSprite && seekSprite.interval_sec > 0 && (() => {
+                  const idx = Math.max(0, Math.min(seekSprite.cols * seekSprite.rows - 1, Math.floor(hoverInfo.time / seekSprite.interval_sec)));
+                  const col = idx % seekSprite.cols;
+                  const row = Math.floor(idx / seekSprite.cols);
+                  return (
+                    <div
+                      style={{
+                        width: `${seekSprite.thumb_w}px`,
+                        height: `${seekSprite.thumb_h}px`,
+                        borderRadius: "4px",
+                        border: "1px solid rgba(255,255,255,0.2)",
+                        backgroundImage: `url(${seekSprite.data_url})`,
+                        backgroundRepeat: "no-repeat",
+                        backgroundSize: `${seekSprite.cols * seekSprite.thumb_w}px ${seekSprite.rows * seekSprite.thumb_h}px`,
+                        backgroundPosition: `-${col * seekSprite.thumb_w}px -${row * seekSprite.thumb_h}px`,
+                      }}
+                    />
+                  );
+                })()}
+                <span>
+                  {isLive
+                    ? `${formatSeconds(hoverInfo.time)} • ${
+                        seekEnd - hoverInfo.time <= 10 ? "En vivo" : formatLagCompact(seekEnd - hoverInfo.time)
+                      }`
+                    : formatSeconds(hoverInfo.time)}
+                </span>
               </div>
             )}
             <div className="custom-player-progress-track">
@@ -974,6 +1173,17 @@ export function CustomVideoSurface({
             </div>
             <span className="cp-vol-pct">{effectiveVolPct}%</span>
           </div>
+
+          {shouldShowPipButton(Boolean(document.pictureInPictureEnabled), isAudioOnly, Boolean(url)) && (
+            <button
+              type="button"
+              className={`cp-btn ${isPipActive ? "active" : ""}`}
+              onClick={togglePip}
+              title={isPipActive ? "Salir de Picture-in-Picture" : "Ventana flotante del sistema (PiP)"}
+            >
+              <PictureInPicture2 size={15} />
+            </button>
+          )}
 
           <button
             type="button"

@@ -1049,6 +1049,66 @@ export function SettingsTab({
                   }}
                 />
               </div>
+
+              {/* Reproductor: Precarga y Vista Múltiple */}
+              <div className="settings-card" style={{ gridColumn: "1 / -1" }}>
+                <div className="settings-card-header">
+                  <div className="settings-card-title">🎬 Reproductor (Precarga y Vista Múltiple)</div>
+                </div>
+                <div className="settings-card-body" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <label className="settings-checkbox-item" style={{ alignItems: "flex-start" }}>
+                    <input
+                      type="checkbox"
+                      defaultChecked={(() => {
+                        try {
+                          return localStorage.getItem("twikhub_preload_live_on_hover") !== "0";
+                        } catch {
+                          return true;
+                        }
+                      })()}
+                      onChange={(e) => {
+                        try {
+                          localStorage.setItem("twikhub_preload_live_on_hover", e.target.checked ? "1" : "0");
+                          window.dispatchEvent(new Event("twikhub-player-prefs-changed"));
+                        } catch {}
+                      }}
+                    />
+                    <div>
+                      <div className="settings-checkbox-label">Precargar directos al pasar el cursor</div>
+                      <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                        Usa un poco de datos y hace peticiones a la plataforma (las mismas que al abrir el directo) para que arranque casi al instante.
+                      </div>
+                    </div>
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "12.5px", color: "var(--text-main)", fontWeight: 600 }}>
+                      Máximo de fichas en Vista Múltiple:
+                    </span>
+                    <select
+                      className="platform-select"
+                      style={{ padding: "4px 8px", fontSize: "12px" }}
+                      defaultValue={(() => {
+                        try {
+                          return localStorage.getItem("twikhub_multiview_max_tiles") || "4";
+                        } catch {
+                          return "4";
+                        }
+                      })()}
+                      onChange={(e) => {
+                        const v = Math.max(2, Math.min(4, parseInt(e.target.value, 10) || 4));
+                        try {
+                          localStorage.setItem("twikhub_multiview_max_tiles", String(v));
+                          window.dispatchEvent(new Event("twikhub-player-prefs-changed"));
+                        } catch {}
+                      }}
+                    >
+                      <option value="2">2 directos</option>
+                      <option value="3">3 directos</option>
+                      <option value="4">4 directos (Por defecto)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 

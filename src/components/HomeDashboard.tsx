@@ -14,6 +14,9 @@ interface HomeDashboardProps {
   onGoToSaved: () => void;
   onSelectChannel: (name: string, platform: "twitch" | "kick" | "tiktok") => void;
   onPlayLiveChannel: (channel: SavedChannelLiveStatus) => void;
+  onPreloadLiveChannel?: (channel: SavedChannelLiveStatus) => void;
+  onCancelPreload?: () => void;
+  onAddToMultiView?: (channel: SavedChannelLiveStatus) => void;
 }
 
 const DEFAULT_AVATAR =
@@ -29,6 +32,9 @@ export function HomeDashboard({
   onGoToSaved,
   onSelectChannel,
   onPlayLiveChannel,
+  onPreloadLiveChannel,
+  onCancelPreload,
+  onAddToMultiView,
 }: HomeDashboardProps) {
   const [savedFilter, setSavedFilter] = useState("");
   const liveChannels = useMemo(
@@ -146,6 +152,10 @@ export function HomeDashboard({
                 className="home-borderless-card"
                 role="button"
                 tabIndex={0}
+                onMouseEnter={() => onPreloadLiveChannel?.(c)}
+                onMouseLeave={() => onCancelPreload?.()}
+                onFocus={() => onPreloadLiveChannel?.(c)}
+                onBlur={() => onCancelPreload?.()}
                 onClick={() => onSelectChannel(c.name, c.platform as "twitch" | "kick" | "tiktok")}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -166,6 +176,28 @@ export function HomeDashboard({
                   <div className="thumb-hover-overlay">
                     <span>▶ Ver en vivo</span>
                   </div>
+                  {onAddToMultiView && (
+                    <button
+                      type="button"
+                      className="btn-thumb-save"
+                      style={{
+                        position: "absolute",
+                        top: "8px",
+                        right: "8px",
+                        zIndex: 3,
+                        padding: "3px 7px",
+                        fontSize: "11px",
+                        background: "rgba(10, 12, 18, 0.82)",
+                      }}
+                      title="Añadir a Vista Múltiple"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddToMultiView(c);
+                      }}
+                    >
+                      + Multi
+                    </button>
+                  )}
                   <span className="home-live-viewers-badge">
                     <span className={`home-badge-dot ${c.platform === "kick" ? "kick" : c.platform === "tiktok" ? "tiktok" : "twitch"}`} />
                     <span>{(c.viewer_count || 0).toLocaleString()} · {c.platform === "twitch" ? "Twitch" : c.platform === "tiktok" ? "TikTok" : "Kick"}</span>

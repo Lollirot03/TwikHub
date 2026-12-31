@@ -45,17 +45,45 @@ pub async fn get_local_transmux_url(
     force_transcode: Option<bool>,
     state: State<'_, crate::AppState>,
 ) -> Result<String, String> {
+    let info = get_local_transmux_info(path, force_transcode, state).await?;
+    Ok(info.url)
+}
+
+#[tauri::command]
+pub async fn get_local_transmux_info(
+    path: String,
+    force_transcode: Option<bool>,
+    state: State<'_, crate::AppState>,
+) -> Result<crate::services::transmux::TransmuxInfo, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
         return Err("Ruta de archivo inválida".to_string());
     }
     let p = std::path::Path::new(trimmed);
-    crate::services::transmux::register_transmux_url(
+    let (_, enc_args) = state.ffmpeg.detect_best_video_encoder().await;
+    crate::services::transmux::register_transmux_media(
         p,
         state.ffmpeg.get_path(),
         force_transcode.unwrap_or(false),
+        enc_args,
     )
     .await
+}
+
+#[tauri::command]
+pub async fn generate_seek_sprite(
+    path: String,
+    state: State<'_, crate::AppState>,
+) -> Result<crate::engine::ffmpeg::SeekSpriteResult, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("Ruta de archivo inválida".to_string());
+    }
+    state
+        .ffmpeg
+        .generate_seek_sprite(trimmed)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -63,10 +63,20 @@ import { CommandPalette, CommandPaletteItem } from "./components/CommandPalette"
 import { HomeDashboard } from "./components/HomeDashboard";
 import { KickLiveThumb } from "./components/KickLiveThumb";
 import type { NativeMediaEntry, NativePlayerState } from "./components/NativePlayerModal";
+import type { MultiViewTile } from "./components/MultiViewModal";
 import { InlineLivePlayer } from "./components/InlineLivePlayer";
 import { pickBestQualityUrl, sortQualitiesDesc } from "./components/CustomVideoSurface";
+import {
+  cancelHoverPreload,
+  consumePreloadedChannel,
+  scheduleHoverPreload,
+} from "./utils/livePreloadCache";
 import { ToastContainer } from "./components/ToastContainer";
 import { useToast } from "./hooks/useToast";
+
+const MultiViewModal = lazy(() =>
+  import("./components/MultiViewModal").then((m) => ({ default: m.MultiViewModal }))
+);
 
 const CompressorTab = lazy(() =>
   import("./components/CompressorTab").then((m) => ({ default: m.CompressorTab }))
@@ -1859,8 +1869,94 @@ path: dir,
 
   // In-App Unified Native Media Player (Modal + Floating Mini-Player + Inline Live), Sorting & Hardware Info State
   const [nativePlayer, setNativePlayer] = useState<NativePlayerState | null>(null);
+  const [multiViewTiles, setMultiViewTiles] = useState<MultiViewTile[]>([]);
+  const [preloadLiveOnHover, setPreloadLiveOnHover] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("twikhub_preload_live_on_hover") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [multiViewMaxTiles, setMultiViewMaxTiles] = useState<number>(() => {
+    try {
+      const v = parseInt(localStorage.getItem("twikhub_multiview_max_tiles") || "4", 10);
+      return Number.isFinite(v) ? Math.max(2, Math.min(4, v)) : 4;
+    } catch {
+      return 4;
+    }
+  });
+  useEffect(() => {
+    const onPrefs = () => {
+      try {
+        setPreloadLiveOnHover(localStorage.getItem("twikhub_preload_live_on_hover") !== "0");
+        const v = parseInt(localStorage.getItem("twikhub_multiview_max_tiles") || "4", 10);
+        setMultiViewMaxTiles(Number.isFinite(v) ? Math.max(2, Math.min(4, v)) : 4);
+      } catch {}
+    };
+    window.addEventListener("twikhub-player-prefs-changed", onPrefs);
+    return () => window.removeEventListener("twikhub-player-prefs-changed", onPrefs);
+  }, []);
   const nativePlayerReqIdRef = useRef(0);
   const [inlineLiveActive, setInlineLiveActive] = useState(false);
+
+  const handleAddToMultiView = useCallback(
+    async (c: {
+      name: string;
+      display_name: string;
+      platform: string;
+      title?: string;
+      live_thumbnail?: string;
+      avatar_url?: string;
+    }) => {
+      const tileId = `${c.platform}:${c.name.toLowerCase()}`;
+      if (multiViewTiles.some((t) => t.id === tileId)) {
+        showToast("Vista Múltiple", `${c.display_name} ya está en la vista múltiple`, "info");
+        return;
+      }
+      if (multiViewTiles.length >= multiViewMaxTiles) {
+        showToast("Vista Múltiple llena", `Máximo ${multiViewMaxTiles} directos a la vez (configurable en Ajustes)`, "info");
+        return;
+      }
+      const entry: NativeMediaEntry = {
+        kind: "stream",
+        id: c.name,
+        title: c.title || c.display_name,
+        subtitle: `${c.display_name} • ${c.platform.toUpperCase()}`,
+        platform: c.platform as "twitch" | "kick" | "tiktok",
+        thumbnailUrl:
+          c.platform === "twitch"
+            ? `https://static-cdn.jtvnw.net/previews-ttv/live_user_${c.name.toLowerCase()}-640x360.jpg`
+            : c.live_thumbnail || c.avatar_url,
+        rawItem: { ...c, login: c.name },
+      };
+      setMultiViewTiles((prev) => [...prev, { id: tileId, entry, qualities: [], loading: true }]);
+      try {
+        let quals: StreamQuality[] = [];
+        if (c.platform === "twitch") {
+          quals = await invoke<StreamQuality[]>("get_twitch_qualities", { login: c.name }).catch(() => []);
+        } else if (c.platform === "kick") {
+          quals = await invoke<StreamQuality[]>("get_kick_qualities", { slug: c.name }).catch(() => []);
+        }
+        setMultiViewTiles((prev) =>
+          prev.map((t) =>
+            t.id === tileId
+              ? {
+                  ...t,
+                  qualities: quals,
+                  loading: false,
+                  error: quals.length === 0 ? "No se pudo obtener el stream en directo" : null,
+                }
+              : t
+          )
+        );
+      } catch (e) {
+        setMultiViewTiles((prev) =>
+          prev.map((t) => (t.id === tileId ? { ...t, loading: false, error: String(e) } : t))
+        );
+      }
+    },
+    [multiViewTiles, multiViewMaxTiles, showToast]
+  );
 
   const openNativePlayer = async (
     entry: NativeMediaEntry,
@@ -1981,9 +2077,12 @@ path: dir,
           isHls = true;
         } else {
           const channelLogin = entry.rawItem?.login || entry.rawItem?.name || entry.id;
-          quals = await invoke<StreamQuality[]>("get_twitch_qualities", {
-            login: channelLogin,
-          }).catch(() => []);
+          const preloaded = consumePreloadedChannel(`twitch:${String(channelLogin).toLowerCase()}`);
+          quals = preloaded && preloaded.length > 0
+            ? preloaded
+            : await invoke<StreamQuality[]>("get_twitch_qualities", {
+                login: channelLogin,
+              }).catch(() => []);
           if (quals.length === 0) {
             const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
               platform: "twitch",
@@ -2080,9 +2179,12 @@ path: dir,
           isHls = true;
         } else {
           const channelSlug = entry.rawItem?.login || entry.rawItem?.name || entry.id;
-          quals = await invoke<StreamQuality[]>("get_kick_qualities", {
-            slug: channelSlug,
-          }).catch(() => []);
+          const preloaded = consumePreloadedChannel(`kick:${String(channelSlug).toLowerCase()}`);
+          quals = preloaded && preloaded.length > 0
+            ? preloaded
+            : await invoke<StreamQuality[]>("get_kick_qualities", {
+                slug: channelSlug,
+              }).catch(() => []);
           if (quals.length === 0) {
             const liveLinks = await invoke<LiveM3u8Links>("get_live_m3u8_links", {
               platform: "kick",
@@ -7999,6 +8101,14 @@ pushRecentSearch(raw);
                   onScrollCarousel={scrollCarousel}
                   onGoToSaved={() => setActiveTab("saved")}
                   onSelectChannel={(name, plat) => handleSearch(name, plat)}
+                  onPreloadLiveChannel={(c) =>
+                    scheduleHoverPreload(c.platform as "twitch" | "kick" | "tiktok", c.name, {
+                      enabled: preloadLiveOnHover,
+                      isPlayerOpen: Boolean(nativePlayer) || multiViewTiles.length > 0,
+                    })
+                  }
+                  onCancelPreload={cancelHoverPreload}
+                  onAddToMultiView={(c) => void handleAddToMultiView(c)}
                   onPlayLiveChannel={(c) =>
                     openNativePlayer({
                       kind: "stream",
@@ -8065,6 +8175,14 @@ pushRecentSearch(raw);
               }
               onOpenBrowserUrl={openBrowserUrl}
               onAddToRadar={handleQuickAddToRadar}
+              onPreloadLiveChannel={(c) =>
+                scheduleHoverPreload(c.platform as "twitch" | "kick" | "tiktok", c.name, {
+                  enabled: preloadLiveOnHover,
+                  isPlayerOpen: Boolean(nativePlayer) || multiViewTiles.length > 0,
+                })
+              }
+              onCancelPreload={cancelHoverPreload}
+              onAddToMultiView={(c) => void handleAddToMultiView(c)}
               onRemoveChannel={handleRemoveSavedChannel}
             />
           )}
@@ -11163,6 +11281,23 @@ pushRecentSearch(raw);
           }
         />
 
+        {multiViewTiles.length > 0 && (
+          <MultiViewModal
+            tiles={multiViewTiles}
+            maxTiles={multiViewMaxTiles}
+            liveChannels={savedStatusList}
+            onAddChannel={(c) => void handleAddToMultiView(c)}
+            onClose={() => setMultiViewTiles([])}
+            onRemoveTile={(id) => setMultiViewTiles((prev) => prev.filter((t) => t.id !== id))}
+            onOpenInSinglePlayer={(tile) => {
+              setMultiViewTiles([]);
+              void openNativePlayer(tile.entry, undefined, undefined, {
+                initialQualities: tile.qualities,
+              });
+            }}
+          />
+        )}
+
         {/* Batch Pre-Download Video Preview Modal */}
         <BatchPreviewModal
           batchPreview={batchPreview}
@@ -11374,7 +11509,7 @@ pushRecentSearch(raw);
             <span>⌘ Ctrl+K</span>
           </button>
           <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>
-            TwikHub v1.0.28
+            TwikHub v1.0.29
           </span>
         </div>
       </footer>

@@ -1,7 +1,9 @@
 mod compressor;
 mod remux;
+mod sprites;
 mod studio;
 mod subtitles;
+pub use sprites::SeekSpriteResult;
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};

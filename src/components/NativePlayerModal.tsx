@@ -20,10 +20,30 @@ import {
   CustomVideoControlHandle,
   CustomVideoMarker,
   CustomVideoSurface,
+  SeekSpriteData,
   sortQualitiesDesc,
 } from "./CustomVideoSurface";
 import { VodChatPanel } from "./VodChatPanel";
 import { formatSeconds } from "../utils/formatters";
+import { pickAudioOnlyLevel } from "../utils/playerFeatures";
+
+const PREFER_AUDIO_ONLY_KEY = "twikhub_player_prefer_audio_only";
+
+function loadPreferAudioOnly(): boolean {
+  try {
+    return localStorage.getItem(PREFER_AUDIO_ONLY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function savePreferAudioOnly(val: boolean) {
+  try {
+    localStorage.setItem(PREFER_AUDIO_ONLY_KEY, val ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface PlayerSize {
   width: number;
@@ -149,6 +169,43 @@ function saveBookmarks(entryId: string, list: CustomVideoMarker[]) {
   }
 }
 
+export type LocalPlaybackRoute = "direct" | "remux" | "transcode";
+
+export function decideLocalPlaybackRoute(
+  filePath: string,
+  directAttemptFailed: boolean,
+  currentRoute?: LocalPlaybackRoute
+): LocalPlaybackRoute {
+  const ext = filePath.split(".").pop()?.toLowerCase() || "";
+  if (ext === "ts" || ext === "flv" || ext === "avi") {
+    if (currentRoute === "remux" && directAttemptFailed) {
+      return "transcode";
+    }
+    return "remux";
+  }
+  if (!directAttemptFailed && (!currentRoute || currentRoute === "direct")) {
+    return "direct";
+  }
+  if (currentRoute === "direct" && directAttemptFailed) {
+    return "remux";
+  }
+  return "transcode";
+}
+
+function appendSeekParam(baseUrl: string, seekSeconds: number): string {
+  const clean = Math.max(0, Number(seekSeconds.toFixed(2)));
+  if (clean <= 0.05) return baseUrl;
+  const sep = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${sep}ss=${clean}`;
+}
+
+interface TransmuxInfoResult {
+  url: string;
+  duration_seconds: number;
+  video_codec: string;
+  audio_codec: string | null;
+}
+
 export function NativePlayerModal({
   player,
   downloadDir,
@@ -181,8 +238,13 @@ export function NativePlayerModal({
   const [grabbingFrame, setGrabbingFrame] = useState<boolean>(false);
   const [showVodChat, setShowVodChat] = useState<boolean>(false);
   const [transmuxUrl, setTransmuxUrl] = useState<string | null>(null);
+  const [transmuxBaseUrl, setTransmuxBaseUrl] = useState<string | null>(null);
+  const [transmuxDuration, setTransmuxDuration] = useState<number>(0);
+  const [transmuxSeekOffset, setTransmuxSeekOffset] = useState<number>(0);
   const [transmuxMode, setTransmuxMode] = useState<"none" | "remux" | "transcode">("none");
   const [transmuxLoading, setTransmuxLoading] = useState<boolean>(false);
+  const [seekSprite, setSeekSprite] = useState<SeekSpriteData | null>(null);
+  const transmuxSeekTimerRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const playerControlRef = useRef<CustomVideoControlHandle | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -198,18 +260,30 @@ export function NativePlayerModal({
     setCurrentTime(0);
     setDuration(0);
     setTransmuxUrl(null);
+    setTransmuxBaseUrl(null);
+    setTransmuxDuration(0);
+    setTransmuxSeekOffset(0);
     setTransmuxMode("none");
     setTransmuxLoading(false);
+    if (transmuxSeekTimerRef.current) {
+      window.clearTimeout(transmuxSeekTimerRef.current);
+      transmuxSeekTimerRef.current = null;
+    }
     setBookmarks(player?.entry.id ? loadBookmarks(player.entry.id) : []);
 
     const localPath = player?.entry.kind === "local" ? player.entry.localPath : undefined;
-    if (localPath && /\.(mkv|ts|mov|flv|avi)$/i.test(localPath)) {
-      let cancelled = false;
+    setSeekSprite(null);
+    let spriteCancelled = false;
+    let transmuxCancelled = false;
+
+    if (localPath && decideLocalPlaybackRoute(localPath, false) === "remux") {
       setTransmuxLoading(true);
-      invoke<string>("get_local_transmux_url", { path: localPath, forceTranscode: false })
-        .then((u) => {
-          if (!cancelled) {
-            setTransmuxUrl(u);
+      invoke<TransmuxInfoResult>("get_local_transmux_info", { path: localPath, forceTranscode: false })
+        .then((info) => {
+          if (!transmuxCancelled) {
+            setTransmuxBaseUrl(info.url);
+            setTransmuxUrl(info.url);
+            setTransmuxDuration(info.duration_seconds || 0);
             setTransmuxMode("remux");
           }
         })
@@ -217,13 +291,49 @@ export function NativePlayerModal({
           // Fall back to direct asset URL if transmux registration fails
         })
         .finally(() => {
-          if (!cancelled) setTransmuxLoading(false);
+          if (!transmuxCancelled) setTransmuxLoading(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }
+
+    if (localPath) {
+      invoke<SeekSpriteData>("generate_seek_sprite", { path: localPath })
+        .then((sprite) => {
+          if (!spriteCancelled) setSeekSprite(sprite);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      transmuxCancelled = true;
+      spriteCancelled = true;
+    };
   }, [player?.entry.id, player?.entry.localPath, player?.selectedQualityUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (transmuxSeekTimerRef.current) {
+        window.clearTimeout(transmuxSeekTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleTransmuxSeek = useCallback(
+    (targetSeconds: number) => {
+      if (!transmuxBaseUrl) return;
+      const clamped =
+        transmuxDuration > 0
+          ? Math.max(0, Math.min(transmuxDuration - 0.5, targetSeconds))
+          : Math.max(0, targetSeconds);
+      if (transmuxSeekTimerRef.current) {
+        window.clearTimeout(transmuxSeekTimerRef.current);
+      }
+      transmuxSeekTimerRef.current = window.setTimeout(() => {
+        setTransmuxSeekOffset(clamped);
+        setTransmuxUrl(appendSeekParam(transmuxBaseUrl, clamped));
+      }, 250);
+    },
+    [transmuxBaseUrl, transmuxDuration]
+  );
 
   useEffect(() => {
     return () => {
@@ -416,6 +526,21 @@ export function NativePlayerModal({
     [currentTime, showToast, addBookmarkAtCurrent, handleGrabSharpFrame]
   );
 
+  const audioOnlyQuality = player ? pickAudioOnlyLevel(player.qualities) : null;
+  const isAudioOnly = Boolean(
+    audioOnlyQuality && (player?.selectedQualityUrl || player?.videoUrl) === audioOnlyQuality.url
+  );
+  const appliedAudioPrefForEntryRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!player || !audioOnlyQuality || player.loading) return;
+    if (appliedAudioPrefForEntryRef.current === player.entry.id) return;
+    appliedAudioPrefForEntryRef.current = player.entry.id;
+    if (loadPreferAudioOnly() && player.selectedQualityUrl !== audioOnlyQuality.url) {
+      onSelectQuality(audioOnlyQuality.url);
+    }
+  }, [player?.entry.id, player?.loading, player?.selectedQualityUrl, audioOnlyQuality, onSelectQuality]);
+
   if (!player) return null;
 
   const isTwitchVod = player.entry.kind === "vod" && player.entry.platform === "twitch";
@@ -560,22 +685,29 @@ export function NativePlayerModal({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
-            {!isMini && sortedQualities.length > 1 && (
+            {sortedQualities.length > 1 && (
               <select
                 className="platform-select"
-                style={{ padding: "3px 7px", fontSize: "12px" }}
+                style={{ padding: "3px 7px", fontSize: "12px", maxWidth: isMini ? "105px" : undefined }}
                 value={player.selectedQualityUrl}
                 onChange={(e) => {
+                  const nextUrl = e.target.value;
                   setStreamError(null);
-                  onSelectQuality(e.target.value);
+                  if (audioOnlyQuality) {
+                    savePreferAudioOnly(nextUrl === audioOnlyQuality.url);
+                  }
+                  onSelectQuality(nextUrl);
                 }}
                 title="Calidad de reproducción"
               >
-                {sortedQualities.map((q, qIdx) => (
-                  <option key={`${q.name}_${qIdx}`} value={q.url}>
-                    {q.name || q.resolution}
-                  </option>
-                ))}
+                {sortedQualities.map((q, qIdx) => {
+                  const isAudioLvl = audioOnlyQuality && q.url === audioOnlyQuality.url;
+                  return (
+                    <option key={`${q.name}_${qIdx}`} value={q.url}>
+                      {isAudioLvl ? "🎧 Solo audio" : q.name || q.resolution}
+                    </option>
+                  );
+                })}
               </select>
             )}
 
@@ -925,6 +1057,18 @@ export function NativePlayerModal({
               zoomLevel={zoomLevel}
               markers={bookmarks}
               markRange={{ start: markStart, end: markEnd }}
+              knownDurationSeconds={transmuxMode !== "none" ? transmuxDuration : undefined}
+              transmuxSeekOffsetSeconds={transmuxMode !== "none" ? transmuxSeekOffset : 0}
+              onTransmuxSeek={transmuxMode !== "none" ? handleTransmuxSeek : undefined}
+              isAudioOnly={isAudioOnly}
+              audioOnlyPosterUrl={player.entry.thumbnailUrl}
+              audioOnlyTitle={player.entry.title}
+              seekSprite={
+                player.entry.kind === "local" && (transmuxMode === "none" || transmuxDuration > 0)
+                  ? seekSprite
+                  : null
+              }
+              onPipError={(msg) => showToast?.("Picture-in-Picture", msg, "info")}
               playerControlRef={playerControlRef}
               onTimeUpdateSeconds={handleTimeUpdateSeconds}
               onShortcutAction={handleShortcutAction}
@@ -934,15 +1078,20 @@ export function NativePlayerModal({
                   player.entry.localPath &&
                   transmuxMode !== "transcode"
                 ) {
+                  const curRoute: LocalPlaybackRoute = transmuxMode === "none" ? "direct" : transmuxMode;
+                  const nextRoute = decideLocalPlaybackRoute(player.entry.localPath, true, curRoute);
+                  const forceTc = nextRoute === "transcode";
                   setTransmuxLoading(true);
-                  invoke<string>("get_local_transmux_url", {
+                  invoke<TransmuxInfoResult>("get_local_transmux_info", {
                     path: player.entry.localPath,
-                    forceTranscode: true,
+                    forceTranscode: forceTc,
                   })
-                    .then((u) => {
+                    .then((info) => {
                       setStreamError(null);
-                      setTransmuxUrl(u);
-                      setTransmuxMode("transcode");
+                      setTransmuxBaseUrl(info.url);
+                      setTransmuxUrl(appendSeekParam(info.url, transmuxSeekOffset));
+                      setTransmuxDuration(info.duration_seconds || 0);
+                      setTransmuxMode(nextRoute === "transcode" ? "transcode" : "remux");
                     })
                     .catch(() => setStreamError(msg))
                     .finally(() => setTransmuxLoading(false));

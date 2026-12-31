@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Loader, LoaderCallbacks, LoaderConfiguration, LoaderContext, LoaderStats } from "hls.js";
+import { consumePreloadedBytes } from "./livePreloadCache";
 
 export class TauriHlsLoader implements Loader<LoaderContext> {
   context: LoaderContext | null = null;
@@ -49,6 +50,26 @@ export class TauriHlsLoader implements Loader<LoaderContext> {
       parsing: { start: 0, end: 0 },
       buffering: { start: 0, first: 0, end: 0 },
     };
+
+    const preloaded = !context.rangeEnd ? consumePreloadedBytes(context.url) : null;
+    if (preloaded) {
+      const end = performance.now();
+      this.stats.loading.first = end;
+      this.stats.loading.end = end;
+      this.stats.loaded = preloaded.byteLength;
+      this.stats.total = preloaded.byteLength;
+      const data =
+        context.responseType === "text" || context.responseType === ""
+          ? new TextDecoder("utf-8").decode(preloaded)
+          : preloaded;
+      callbacks.onSuccess(
+        { url: context.url, data, code: 200 },
+        this.stats,
+        context,
+        null
+      );
+      return;
+    }
 
     invoke<ArrayBuffer>("proxy_media_bytes", {
       url: context.url,

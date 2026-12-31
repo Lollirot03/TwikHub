@@ -357,6 +357,8 @@ pub fn run() {
             commands::system::open_in_file_manager,
             commands::system::open_media_file,
             commands::system::get_local_transmux_url,
+            commands::system::get_local_transmux_info,
+            commands::system::generate_seek_sprite,
             commands::system::open_in_browser,
             commands::platforms::check_saved_channels_status,
             commands::web::extract_web_media,

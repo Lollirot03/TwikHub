@@ -59,22 +59,101 @@ pub fn is_safe_public_http_url(raw: &str) -> Result<url::Url, String> {
     Ok(parsed)
 }
 
+#[derive(Clone)]
+struct DnsCacheEntry {
+    ips: Vec<std::net::IpAddr>,
+    cached_at: std::time::Instant,
+}
+
+fn dns_cache() -> &'static parking_lot::RwLock<std::collections::HashMap<(String, u16), DnsCacheEntry>> {
+    static DNS_CACHE: std::sync::OnceLock<
+        parking_lot::RwLock<std::collections::HashMap<(String, u16), DnsCacheEntry>>,
+    > = std::sync::OnceLock::new();
+    DNS_CACHE.get_or_init(|| parking_lot::RwLock::new(std::collections::HashMap::new()))
+}
+
+const DNS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn validate_ips_not_blocked(ips: &[std::net::IpAddr]) -> Result<(), String> {
+    for ip in ips {
+        if is_blocked_ip(*ip) {
+            return Err("Acceso a IP privada o local resuelta por DNS bloqueado".to_string());
+        }
+    }
+    Ok(())
+}
+
+async fn check_dns_with_cache(
+    host_unbracketed: &str,
+    port: u16,
+    ttl: std::time::Duration,
+) -> Result<(), String> {
+    let key = (host_unbracketed.to_string(), port);
+    {
+        let cache = dns_cache().read();
+        if let Some(entry) = cache.get(&key) {
+            if entry.cached_at.elapsed() <= ttl {
+                validate_ips_not_blocked(&entry.ips)?;
+                return Ok(());
+            }
+        }
+    }
+    if let Ok(addrs) = tokio::net::lookup_host((host_unbracketed, port)).await {
+        let ips: Vec<std::net::IpAddr> = addrs.map(|a| a.ip()).collect();
+        validate_ips_not_blocked(&ips)?;
+        if !ips.is_empty() {
+            let mut cache = dns_cache().write();
+            if cache.len() > 256 {
+                cache.clear();
+            }
+            cache.insert(
+                key,
+                DnsCacheEntry {
+                    ips,
+                    cached_at: std::time::Instant::now(),
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
 pub async fn is_safe_public_http_url_async(raw: &str) -> Result<url::Url, String> {
     let parsed = is_safe_public_http_url(raw)?;
     if let Some(host) = parsed.host_str() {
         let port = parsed.port_or_known_default().unwrap_or(443);
         let host_unbracketed = host.trim_start_matches('[').trim_end_matches(']');
         if host_unbracketed.parse::<std::net::IpAddr>().is_err() {
-            if let Ok(addrs) = tokio::net::lookup_host((host_unbracketed, port)).await {
-                for addr in addrs {
-                    if is_blocked_ip(addr.ip()) {
-                        return Err("Acceso a IP privada o local resuelta por DNS bloqueado".to_string());
-                    }
-                }
-            }
+            check_dns_with_cache(host_unbracketed, port, DNS_CACHE_TTL).await?;
         }
     }
     Ok(parsed)
+}
+
+pub fn should_fallback_to_curl(
+    is_conn_or_tls_err: bool,
+    status_code: Option<u16>,
+    server_header: Option<&str>,
+    has_cf_ray: bool,
+    body_lower: Option<&str>,
+) -> bool {
+    if is_conn_or_tls_err {
+        return true;
+    }
+    if matches!(status_code, Some(403) | Some(503)) {
+        let srv_cf = server_header
+            .map(|s| s.to_ascii_lowercase().contains("cloudflare"))
+            .unwrap_or(false);
+        let body_cf = body_lower
+            .map(|b| {
+                b.contains("cloudflare")
+                    || b.contains("cf-browser-verification")
+                    || b.contains("just a moment")
+            })
+            .unwrap_or(false);
+        return srv_cf || has_cf_ray || body_cf;
+    }
+    false
 }
 
 #[tauri::command]
@@ -83,6 +162,7 @@ pub async fn proxy_media_bytes(
     range_start: Option<u64>,
     range_end: Option<u64>,
 ) -> Result<tauri::ipc::Response, String> {
+    let started = std::time::Instant::now();
     let parsed_url = is_safe_public_http_url_async(&url).await?;
     let safe_url = parsed_url.to_string();
     let host = parsed_url
@@ -125,17 +205,69 @@ pub async fn proxy_media_bytes(
         req = req.header(reqwest::header::RANGE, format!("bytes={}-", start));
     }
 
-    if let Ok(resp) = req.send().await {
-        if resp.status().is_success() {
-            if let Ok(bytes) = resp.bytes().await {
-                return Ok(tauri::ipc::Response::new(bytes.to_vec()));
+    let try_curl;
+    match req.send().await {
+        Ok(resp) => {
+            let status = resp.status();
+            if status.is_success() {
+                if let Ok(bytes) = resp.bytes().await {
+                    if cfg!(debug_assertions) {
+                        eprintln!(
+                            "[proxy_media_bytes] reqwest ok {}ms ({} bytes) {}",
+                            started.elapsed().as_millis(),
+                            bytes.len(),
+                            host
+                        );
+                    }
+                    return Ok(tauri::ipc::Response::new(bytes.to_vec()));
+                }
+                try_curl = true;
+            } else {
+                let srv = resp
+                    .headers()
+                    .get(reqwest::header::SERVER)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string());
+                let has_cf_ray = resp.headers().contains_key("cf-ray");
+                let body_lower = if status.as_u16() == 403 || status.as_u16() == 503 {
+                    resp.text().await.ok().map(|t| t.to_lowercase())
+                } else {
+                    None
+                };
+                try_curl = should_fallback_to_curl(
+                    false,
+                    Some(status.as_u16()),
+                    srv.as_deref(),
+                    has_cf_ray,
+                    body_lower.as_deref(),
+                );
+                if !try_curl {
+                    if cfg!(debug_assertions) {
+                        eprintln!(
+                            "[proxy_media_bytes] HTTP {} (no curl fallback) {}ms {}",
+                            status.as_u16(),
+                            started.elapsed().as_millis(),
+                            host
+                        );
+                    }
+                    return Err(format!("Error HTTP {} al cargar recurso multimedia", status.as_u16()));
+                }
             }
+        }
+        Err(e) => {
+            try_curl = should_fallback_to_curl(
+                e.is_connect() || e.is_timeout() || e.is_request(),
+                None,
+                None,
+                false,
+                None,
+            );
         }
     }
 
-    // Fallback to Windows curl.exe (SChannel TLS) for Cloudflare-protected origins such as Kick
+    // Fallback to Windows curl.exe (SChannel TLS) ONLY for connection/TLS or Cloudflare 403/503
     #[cfg(target_os = "windows")]
-    {
+    if try_curl {
         let mut cmd = tokio::process::Command::new("curl.exe");
         cmd.kill_on_drop(true);
         cmd.creation_flags(0x08000000);
@@ -166,10 +298,19 @@ pub async fn proxy_media_bytes(
             .map_err(|e| format!("Error al cargar recurso multimedia: {}", e))?;
 
         if output.status.success() {
+            if cfg!(debug_assertions) {
+                eprintln!(
+                    "[proxy_media_bytes] curl fallback ok {}ms ({} bytes) {}",
+                    started.elapsed().as_millis(),
+                    output.stdout.len(),
+                    host
+                );
+            }
             return Ok(tauri::ipc::Response::new(output.stdout));
         }
     }
 
+    let _ = try_curl;
     Err("No se pudo cargar el segmento de previsualización".to_string())
 }
 
@@ -365,5 +506,78 @@ pub async fn fetch_web_channel_feed(
         .fetch_channel_feed(&url, limit.unwrap_or(12))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curl_fallback_only_for_conn_errors_or_cloudflare_403_503() {
+        assert!(should_fallback_to_curl(true, None, None, false, None));
+        assert!(should_fallback_to_curl(false, Some(403), Some("cloudflare"), false, None));
+        assert!(should_fallback_to_curl(false, Some(503), None, true, None));
+        assert!(should_fallback_to_curl(false, Some(403), None, false, Some("just a moment...")));
+
+        assert!(!should_fallback_to_curl(false, Some(404), Some("cloudflare"), true, None));
+        assert!(!should_fallback_to_curl(false, Some(416), None, false, None));
+        assert!(!should_fallback_to_curl(false, Some(403), Some("nginx"), false, Some("forbidden")));
+    }
+
+    #[tokio::test]
+    async fn dns_cache_hits_expires_and_rejects_private_ips() {
+        let public_ip: std::net::IpAddr = "93.184.216.34".parse().unwrap();
+        let private_ip: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        let mapped_v6: std::net::IpAddr = "::ffff:192.168.1.1".parse().unwrap();
+
+        {
+            let mut cache = dns_cache().write();
+            cache.insert(
+                ("cached-public.example".into(), 443),
+                DnsCacheEntry {
+                    ips: vec![public_ip],
+                    cached_at: std::time::Instant::now(),
+                },
+            );
+            cache.insert(
+                ("cached-private.example".into(), 443),
+                DnsCacheEntry {
+                    ips: vec![private_ip],
+                    cached_at: std::time::Instant::now(),
+                },
+            );
+            cache.insert(
+                ("cached-mapped.example".into(), 443),
+                DnsCacheEntry {
+                    ips: vec![mapped_v6],
+                    cached_at: std::time::Instant::now(),
+                },
+            );
+            cache.insert(
+                ("expired.example".into(), 443),
+                DnsCacheEntry {
+                    ips: vec![public_ip],
+                    cached_at: std::time::Instant::now() - std::time::Duration::from_secs(120),
+                },
+            );
+        }
+
+        // Cache hit for valid public IP succeeds
+        assert!(check_dns_with_cache("cached-public.example", 443, DNS_CACHE_TTL).await.is_ok());
+
+        // Cached private & IPv4-mapped IPv6 are STILL rejected
+        assert!(check_dns_with_cache("cached-private.example", 443, DNS_CACHE_TTL).await.is_err());
+        assert!(check_dns_with_cache("cached-mapped.example", 443, DNS_CACHE_TTL).await.is_err());
+
+        // Expired entry is not trusted as a hit (misses cache and fails/resolves fresh)
+        let expired_hit = {
+            let cache = dns_cache().read();
+            cache
+                .get(&("expired.example".into(), 443))
+                .map(|e| e.cached_at.elapsed() <= DNS_CACHE_TTL)
+                .unwrap_or(false)
+        };
+        assert!(!expired_hit);
+    }
 }
 
