@@ -375,6 +375,7 @@ pub fn run() {
             commands::compressor::preview_compress_sample,
             commands::compressor::scan_folder_videos,
             commands::compressor::analyze_video_compression,
+            commands::compressor::plan_smart_2gb_compression,
             commands::studio::generate_ai_subtitles,
             commands::studio::get_whisper_status,
             commands::studio::export_subtitles_to_file,

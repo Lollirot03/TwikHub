@@ -51,6 +51,7 @@ export interface CompressCustomPreset {
 }
 
 export type QuickPresetId =
+  | "smart_2gb"
   | "telegram_2gb"
   | "discord_10mb"
   | "discord_25mb"
@@ -101,6 +102,7 @@ interface CompressorTabProps {
 }
 
 const BUILTIN_PRESETS: { id: QuickPresetId; label: string; title: string }[] = [
+  { id: "smart_2gb", label: "🧠 Inteligente <2GB", title: "Muestrea todo el vídeo y comprime al máximo sin zona roja bajo 2 GB" },
   { id: "telegram_2gb", label: "✈️ Telegram <2GB", title: "HEVC 10-bit • Máxima calidad bajo 2 GB" },
   { id: "discord_10mb", label: "💬 Discord <10MB", title: "H.264 / HEVC ajustado a 9.5 MB" },
   { id: "discord_25mb", label: "💬 Discord <25MB", title: "H.264 ajustado a 24 MB" },

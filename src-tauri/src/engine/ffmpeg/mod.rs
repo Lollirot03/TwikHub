@@ -176,6 +176,34 @@ pub struct VideoCompressionAnalysis {
     pub already_highly_compressed: bool,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SmartCompressProgress {
+    pub job_id: String,
+    pub step: usize,
+    pub total_steps: usize,
+    pub percent: f64,
+    pub stage: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SmartCompress2GbPlan {
+    pub analysis: VideoCompressionAnalysis,
+    pub codec: String,
+    pub bit_depth: String,
+    pub target_mb: f64,
+    pub target_bitrate_kbps: f64,
+    pub max_height: Option<u32>,
+    pub max_fps: Option<u32>,
+    pub audio_mode: String,
+    pub complexity_factor: f64,
+    pub complexity_label: String,
+    pub samples_analyzed: usize,
+    pub kept_original_res_fps: bool,
+    pub fallback_reason: Option<String>,
+    pub quality_zone: String, // "green" | "yellow" | "red"
+    pub summary_label: String,
+}
+
 pub(super) fn base64_encode(data: &[u8]) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut result = String::with_capacity(data.len().div_ceil(3) * 4);

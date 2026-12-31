@@ -1221,5 +1221,399 @@ impl FfmpegEngine {
             original_sample_bytes,
         })
     }
+
+    fn parse_ffmpeg_video_kb(stderr: &str) -> Option<f64> {
+        for line in stderr.lines().rev() {
+            if let Some(pos) = line.find("video:") {
+                let after = &line[pos + 6..];
+                let num_str: String = after
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                if let Ok(kb) = num_str.parse::<f64>() {
+                    if kb > 0.0 {
+                        return Some(kb);
+                    }
+                }
+            }
+            if let Some(pos) = line.find("Lsize=") {
+                let after = &line[pos + 6..];
+                let num_str: String = after
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                if let Ok(kb) = num_str.parse::<f64>() {
+                    if kb > 0.0 {
+                        return Some(kb);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Pure planner for Smart <2GB compression using Option A fallback (Resolution first: 1080p30 before 720p30).
+    pub fn compute_smart_2gb_plan(
+        analysis: &VideoCompressionAnalysis,
+        complexity_factor: f64,
+        samples_analyzed: usize,
+    ) -> SmartCompress2GbPlan {
+        const MAX_TARGET_MB: f64 = 1950.0;
+        let duration = analysis.duration_seconds.max(1.0);
+        let orig_mb = (analysis.file_size_bytes as f64) / (1024.0 * 1024.0);
+        let src_w = analysis.width.max(16) as f64;
+        let src_h = analysis.height.max(16) as f64;
+        let src_fps = analysis.fps.clamp(15.0, 120.0);
+        let cf = complexity_factor.clamp(0.72, 1.35);
+
+        let complexity_label = if cf < 0.85 {
+            "Baja (escenas estáticas / charla)".to_string()
+        } else if cf < 1.08 {
+            "Media (movimiento moderado)".to_string()
+        } else if cf < 1.24 {
+            "Alta (gameplay / movimiento frecuente)".to_string()
+        } else {
+            "Muy Alta (acción intensa)".to_string()
+        };
+
+        let audio_mode = if duration > 14400.0 {
+            "aac_128".to_string()
+        } else {
+            "aac_192".to_string()
+        };
+        let audio_kbps = if duration > 14400.0 { 128.0 } else { 192.0 };
+
+        // Option A tiers:
+        // 1) Original resolution & FPS
+        // 2) Keep resolution (capped at 1080p if >1080p) and reduce FPS to 30
+        // 3) 720p @ 30fps
+        // 4) 480p @ 30fps (extreme multi-hour fallback)
+        struct Tier {
+            w: f64,
+            h: f64,
+            fps: f64,
+            max_height: Option<u32>,
+            max_fps: Option<u32>,
+            reason: Option<String>,
+        }
+
+        let mut tiers: Vec<Tier> = vec![Tier {
+            w: src_w,
+            h: src_h,
+            fps: src_fps,
+            max_height: None,
+            max_fps: None,
+            reason: None,
+        }];
+
+        if src_fps > 35.0 {
+            let cap_h = if analysis.height > 1080 { Some(1080) } else { None };
+            let (tw, th) = if let Some(mh) = cap_h {
+                let scale = (mh as f64) / src_h;
+                ((src_w * scale).round(), mh as f64)
+            } else {
+                (src_w, src_h)
+            };
+            tiers.push(Tier {
+                w: tw,
+                h: th,
+                fps: 30.0,
+                max_height: cap_h,
+                max_fps: Some(30),
+                reason: Some(format!(
+                    "Opción A: se bajó a {}p30 para no entrar en zona roja bajo 2 GB",
+                    th.round() as u32
+                )),
+            });
+        }
+
+        if analysis.height > 720 {
+            let scale = 720.0 / src_h;
+            let tw = (src_w * scale).round();
+            let tfps = src_fps.min(30.0);
+            tiers.push(Tier {
+                w: tw,
+                h: 720.0,
+                fps: tfps,
+                max_height: Some(720),
+                max_fps: if src_fps > 35.0 { Some(30) } else { None },
+                reason: Some("Opción A: duración muy larga, ajustado a 720p30 para evitar zona roja bajo 2 GB".to_string()),
+            });
+        }
+
+        if analysis.height > 480 {
+            let scale = 480.0 / src_h;
+            let tw = (src_w * scale).round();
+            let tfps = src_fps.min(30.0);
+            tiers.push(Tier {
+                w: tw,
+                h: 480.0,
+                fps: tfps,
+                max_height: Some(480),
+                max_fps: if src_fps > 35.0 { Some(30) } else { None },
+                reason: Some("Opción A: duración extrema, ajustado a 480p30 para evitar zona roja bajo 2 GB".to_string()),
+            });
+        }
+
+        let mut chosen = &tiers[tiers.len() - 1];
+        let mut chosen_target_mb = MAX_TARGET_MB;
+        let mut chosen_target_kbps = (MAX_TARGET_MB * 8192.0) / duration;
+        let mut chosen_zone = "yellow".to_string();
+
+        for tier in &tiers {
+            let eff_pixels_sec = tier.w * tier.h * tier.fps.clamp(15.0, 120.0).powf(0.75);
+            let optimal_min_kbps = (eff_pixels_sec * 0.045 / 1000.0) * cf + audio_kbps;
+            let acceptable_min_kbps = optimal_min_kbps * 0.68;
+            // Target just above red boundary so it compresses as much as possible without entering red
+            let safe_floor_kbps = acceptable_min_kbps * 1.06;
+            let safe_floor_mb = (safe_floor_kbps * duration) / 8192.0;
+
+            if safe_floor_mb <= MAX_TARGET_MB || std::ptr::eq(tier, &tiers[tiers.len() - 1]) {
+                chosen = tier;
+                let mut target_mb = safe_floor_mb.min(MAX_TARGET_MB);
+                if orig_mb > 1.0 && orig_mb <= MAX_TARGET_MB && target_mb > orig_mb * 0.90 {
+                    // Already under 2 GB: still aim for safe compression without exceeding 90% of original
+                    target_mb = (orig_mb * 0.85).max(1.0);
+                }
+                chosen_target_mb = (target_mb * 10.0).round() / 10.0;
+                chosen_target_kbps = (chosen_target_mb * 8192.0) / duration;
+                chosen_zone = if chosen_target_kbps >= optimal_min_kbps {
+                    "green".to_string()
+                } else if chosen_target_kbps >= acceptable_min_kbps {
+                    "yellow".to_string()
+                } else {
+                    "red".to_string()
+                };
+                break;
+            }
+        }
+
+        let kept_original_res_fps = chosen.max_height.is_none() && chosen.max_fps.is_none();
+        let res_tag = match (chosen.max_height, chosen.max_fps) {
+            (None, None) => format!("{}p{}", analysis.height, src_fps.round() as u32),
+            (None, Some(f)) => format!("{}p{}", analysis.height, f),
+            (Some(h), Some(f)) => format!("{}p{}", h, f),
+            (Some(h), None) => format!("{}p{}", h, src_fps.round() as u32),
+        };
+        let summary_label = format!(
+            "🧠 Inteligente <2GB • {} HEVC 10-bit (~{} MB)",
+            res_tag,
+            chosen_target_mb.round() as u64
+        );
+
+        SmartCompress2GbPlan {
+            analysis: analysis.clone(),
+            codec: "hevc".to_string(),
+            bit_depth: "10bit".to_string(),
+            target_mb: chosen_target_mb,
+            target_bitrate_kbps: (chosen_target_kbps * 10.0).round() / 10.0,
+            max_height: chosen.max_height,
+            max_fps: chosen.max_fps,
+            audio_mode,
+            complexity_factor: (cf * 100.0).round() / 100.0,
+            complexity_label,
+            samples_analyzed,
+            kept_original_res_fps,
+            fallback_reason: chosen.reason.clone(),
+            quality_zone: chosen_zone,
+            summary_label,
+        }
+    }
+
+    /// Samples multiple points across the full video (10%-92%) to measure real complexity
+    /// and returns the optimal <2GB compression plan without entering the red quality zone.
+    pub async fn plan_smart_2gb_compression(
+        &self,
+        app: Option<&tauri::AppHandle>,
+        job_id: &str,
+        input: &str,
+    ) -> Result<SmartCompress2GbPlan> {
+        let emit_progress = |step: usize, total_steps: usize, percent: f64, stage: String| {
+            if let Some(a) = app {
+                let _ = a.emit(
+                    "smart-compress-progress",
+                    SmartCompressProgress {
+                        job_id: job_id.to_string(),
+                        step,
+                        total_steps,
+                        percent,
+                        stage,
+                    },
+                );
+            }
+        };
+
+        emit_progress(0, 6, 5.0, "Analizando metadatos del vídeo...".to_string());
+        let analysis = self.analyze_video_for_compression(input).await?;
+        let duration = analysis.duration_seconds.max(1.0);
+
+        let sample_fractions: Vec<f64> = if duration < 30.0 {
+            vec![0.2, 0.65]
+        } else if duration < 90.0 {
+            vec![0.15, 0.45, 0.78]
+        } else {
+            vec![0.10, 0.26, 0.42, 0.58, 0.75, 0.92]
+        };
+        let total_steps = sample_fractions.len();
+        let sample_dur = duration.min(2.5).max(1.0);
+
+        let mut measured_kbps: Vec<f64> = Vec::new();
+        for (idx, frac) in sample_fractions.iter().enumerate() {
+            let pct_label = (frac * 100.0).round() as u32;
+            let progress_pct = 10.0 + ((idx as f64) / (total_steps as f64)) * 80.0;
+            emit_progress(
+                idx + 1,
+                total_steps,
+                progress_pct,
+                format!("Muestreando tramo {}/{} ({}%)...", idx + 1, total_steps, pct_label),
+            );
+
+            let seek_sec = (duration * frac).min((duration - sample_dur).max(0.0));
+            let mut cmd = self.create_command();
+            cmd.args([
+                "-hide_banner",
+                "-ss",
+                &format!("{:.2}", seek_sec),
+                "-t",
+                &format!("{:.2}", sample_dur),
+                "-i",
+                &analysis.file_path,
+                "-an",
+                "-sn",
+                "-dn",
+                "-c:v",
+                "libx265",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "24",
+                "-f",
+                "null",
+                "-",
+            ]);
+            let out = cmd.output().await;
+            let kb_opt = match out {
+                Ok(o) if o.status.success() => {
+                    let stderr = String::from_utf8_lossy(&o.stderr);
+                    Self::parse_ffmpeg_video_kb(&stderr)
+                }
+                _ => {
+                    // Fallback to libx264 probe if libx265 is unavailable
+                    let mut cmd2 = self.create_command();
+                    cmd2.args([
+                        "-hide_banner",
+                        "-ss",
+                        &format!("{:.2}", seek_sec),
+                        "-t",
+                        &format!("{:.2}", sample_dur),
+                        "-i",
+                        &analysis.file_path,
+                        "-an",
+                        "-sn",
+                        "-dn",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "ultrafast",
+                        "-crf",
+                        "23",
+                        "-f",
+                        "null",
+                        "-",
+                    ]);
+                    match cmd2.output().await {
+                        Ok(o2) if o2.status.success() => {
+                            let stderr2 = String::from_utf8_lossy(&o2.stderr);
+                            Self::parse_ffmpeg_video_kb(&stderr2).map(|k| k * 0.78)
+                        }
+                        _ => None,
+                    }
+                }
+            };
+
+            if let Some(kb) = kb_opt {
+                let kbps = (kb * 8.0) / sample_dur;
+                if kbps > 10.0 {
+                    measured_kbps.push(kbps);
+                }
+            }
+        }
+
+        let complexity_factor = if measured_kbps.is_empty() {
+            1.0
+        } else {
+            measured_kbps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let p85_idx = ((measured_kbps.len() as f64) * 0.85)
+                .floor()
+                .clamp(0.0, (measured_kbps.len() - 1) as f64) as usize;
+            let p85_kbps = measured_kbps[p85_idx];
+            let baseline_video_kbps = (analysis.recommended_hevc_min_kbps - 160.0).max(200.0);
+            (p85_kbps / baseline_video_kbps).clamp(0.72, 1.35)
+        };
+
+        let plan = Self::compute_smart_2gb_plan(&analysis, complexity_factor, measured_kbps.len());
+        emit_progress(total_steps, total_steps, 100.0, plan.summary_label.clone());
+        Ok(plan)
+    }
+}
+
+#[cfg(test)]
+mod smart_2gb_tests {
+    use super::*;
+
+    fn sample_analysis(duration_seconds: f64, width: u32, height: u32, fps: f64, size_gb: f64) -> VideoCompressionAnalysis {
+        let file_size_bytes = (size_gb * 1024.0 * 1024.0 * 1024.0) as u64;
+        VideoCompressionAnalysis {
+            file_path: "test.mp4".to_string(),
+            file_size_bytes,
+            duration_seconds,
+            width,
+            height,
+            fps,
+            video_codec: "h264".to_string(),
+            current_bitrate_kbps: (file_size_bytes as f64 * 8.0) / (duration_seconds * 1000.0),
+            recommended_h264_min_kbps: 3500.0,
+            recommended_hevc_min_kbps: 2200.0,
+            max_lossless_save_h264_pct: 40.0,
+            max_lossless_save_hevc_pct: 55.0,
+            already_highly_compressed: false,
+        }
+    }
+
+    #[test]
+    fn keeps_1080p60_for_two_hour_stream_under_2gb() {
+        let analysis = sample_analysis(7200.0, 1920, 1080, 60.0, 6.0);
+        let plan = FfmpegEngine::compute_smart_2gb_plan(&analysis, 1.0, 6);
+        assert!(plan.kept_original_res_fps);
+        assert_eq!(plan.max_height, None);
+        assert_eq!(plan.max_fps, None);
+        assert!(plan.target_mb <= 1950.0);
+        assert_ne!(plan.quality_zone, "red");
+    }
+
+    #[test]
+    fn applies_option_a_1080p30_before_720p_for_three_hour_stream() {
+        let analysis = sample_analysis(10800.0, 1920, 1080, 60.0, 9.0);
+        let plan = FfmpegEngine::compute_smart_2gb_plan(&analysis, 1.0, 6);
+        assert!(!plan.kept_original_res_fps);
+        assert_eq!(plan.max_height, None);
+        assert_eq!(plan.max_fps, Some(30));
+        assert!(plan.target_mb <= 1950.0);
+        assert_ne!(plan.quality_zone, "red");
+    }
+
+    #[test]
+    fn applies_720p30_for_very_long_eight_hour_stream() {
+        let analysis = sample_analysis(28800.0, 1920, 1080, 60.0, 22.0);
+        let plan = FfmpegEngine::compute_smart_2gb_plan(&analysis, 1.0, 6);
+        assert!(!plan.kept_original_res_fps);
+        assert_eq!(plan.max_height, Some(720));
+        assert_eq!(plan.max_fps, Some(30));
+        assert_eq!(plan.audio_mode, "aac_128");
+        assert!(plan.target_mb <= 1950.0);
+        assert_ne!(plan.quality_zone, "red");
+    }
 }
 

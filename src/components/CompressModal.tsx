@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { formatBytes, formatSeconds } from "../utils/formatters";
 
 export interface VideoCompressionAnalysis {
@@ -68,12 +69,39 @@ export interface CompressAdvancedOptions {
   normalize_lufs?: number | null;
 }
 
+export interface SmartCompressProgress {
+  job_id: string;
+  step: number;
+  total_steps: number;
+  percent: number;
+  stage: string;
+}
+
+export interface SmartCompress2GbPlan {
+  analysis: VideoCompressionAnalysis;
+  codec: "h264" | "hevc" | "av1";
+  bit_depth: "8bit" | "10bit";
+  target_mb: number;
+  target_bitrate_kbps: number;
+  max_height: number | null;
+  max_fps: number | null;
+  audio_mode: string;
+  complexity_factor: number;
+  complexity_label: string;
+  samples_analyzed: number;
+  kept_original_res_fps: boolean;
+  fallback_reason: string | null;
+  quality_zone: "green" | "yellow" | "red";
+  summary_label: string;
+}
+
 export interface CustomCompressRequest {
   mode: "quality" | "target_mb";
   codec: "h264" | "hevc" | "av1";
   crf?: number;
   targetMb?: number;
   label: string;
+  smart2gb?: boolean;
   options?: CompressAdvancedOptions;
 }
 
@@ -118,6 +146,9 @@ export function CompressModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<VideoCompressionAnalysis | null>(null);
+  const [smartLoading, setSmartLoading] = useState(false);
+  const [smartProgress, setSmartProgress] = useState<SmartCompressProgress | null>(null);
+  const [smartPlan, setSmartPlan] = useState<SmartCompress2GbPlan | null>(null);
 
   // Core Video Settings
   const [mode, setMode] = useState<"quality" | "target_mb">("target_mb");
@@ -182,6 +213,9 @@ export function CompressModal({
     setLoading(true);
     setError(null);
     setAnalysis(null);
+    setSmartLoading(false);
+    setSmartProgress(null);
+    setSmartPlan(null);
     setTargetMbDraft(null);
     setPreviewResult(null);
     setPreviewError(null);
@@ -316,6 +350,53 @@ export function CompressModal({
           : analysis.max_lossless_save_h264_pct
       )
     : 45;
+
+  const handleRunSmart2GbAnalysis = async () => {
+    if (!item?.file_path || smartLoading) return;
+    setSmartLoading(true);
+    setSmartProgress({
+      job_id: "modal",
+      step: 0,
+      total_steps: 6,
+      percent: 4,
+      stage: "Iniciando muestreo inteligente en todo el vídeo...",
+    });
+    setSmartPlan(null);
+    setError(null);
+
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await listen<SmartCompressProgress>("smart-compress-progress", (ev) => {
+        if (ev.payload?.job_id !== "modal") return;
+        setSmartProgress(ev.payload);
+      });
+      const plan = await invoke<SmartCompress2GbPlan>("plan_smart_2gb_compression", {
+        jobId: "modal",
+        inputPath: item.file_path,
+      });
+      setSmartPlan(plan);
+      setMode("target_mb");
+      setCodec(plan.codec);
+      setBitDepth(plan.bit_depth);
+      setEncoderPreset("medium");
+      setMaxHeight(plan.max_height);
+      setMaxFps(plan.max_fps);
+      setFpsMode("peak");
+      setAudioMode(plan.audio_mode as typeof audioMode);
+      setContainer("mp4");
+      const origSizeMb = plan.analysis.file_size_bytes / (1024 * 1024);
+      if (origSizeMb > 0) {
+        const pct = Math.max(1, Math.min(95, Math.round((1 - plan.target_mb / origSizeMb) * 100)));
+        setReductionPct(pct);
+        setTargetMbDraft(String(plan.target_mb));
+      }
+    } catch (err) {
+      setError(String(err || "No se pudo completar el análisis inteligente"));
+    } finally {
+      if (unlisten) unlisten();
+      setSmartLoading(false);
+    }
+  };
 
   const buildAdvancedOptions = (): CompressAdvancedOptions => {
     const tStart = trimStartStr.trim() ? parseFloat(trimStartStr) : null;
@@ -604,6 +685,91 @@ export function CompressModal({
                           </button>
                         );
                       })}
+                    </div>
+
+                    {/* Smart <2GB Analyzer Button + Live Visual Progress */}
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        paddingTop: "10px",
+                        borderTop: "1px solid rgba(255,255,255,0.08)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "8px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                        <div style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                          Muestrea todo el vídeo (10%–92%) para comprimir al máximo sin entrar en rojo y bajo 2 GB.
+                        </div>
+                        <button
+                          type="button"
+                          className="ai-btn-primary"
+                          disabled={smartLoading}
+                          style={{ padding: "6px 12px", fontSize: "12px", whiteSpace: "nowrap" }}
+                          onClick={() => void handleRunSmart2GbAnalysis()}
+                        >
+                          {smartLoading ? "⏳ Analizando tramos..." : "🧠 Análisis Inteligente (<2 GB)"}
+                        </button>
+                      </div>
+
+                      {smartLoading && smartProgress && (
+                        <div
+                          style={{
+                            padding: "8px 10px",
+                            borderRadius: "6px",
+                            background: "rgba(139, 92, 246, 0.12)",
+                            border: "1px solid rgba(139, 92, 246, 0.35)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "5px",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", fontWeight: 600, color: "#e9d5ff" }}>
+                            <span>{smartProgress.stage}</span>
+                            <span>{Math.round(smartProgress.percent)}%</span>
+                          </div>
+                          <div style={{ width: "100%", height: "6px", borderRadius: "999px", background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
+                            <div
+                              style={{
+                                width: `${Math.max(4, Math.min(100, smartProgress.percent))}%`,
+                                height: "100%",
+                                background: "linear-gradient(90deg, #a855f7, #38bdf8)",
+                                transition: "width 0.25s ease",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {!smartLoading && smartPlan && (
+                        <div
+                          style={{
+                            padding: "8px 10px",
+                            borderRadius: "6px",
+                            background: "rgba(34, 197, 94, 0.1)",
+                            border: "1px solid rgba(34, 197, 94, 0.35)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "3px",
+                            fontSize: "11.5px",
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, color: "#4ade80" }}>
+                            ✅ {smartPlan.summary_label}
+                          </div>
+                          <div style={{ color: "var(--text-main)" }}>
+                            Complejidad ({smartPlan.samples_analyzed} tramos): <strong>{smartPlan.complexity_label}</strong> •{" "}
+                            {smartPlan.kept_original_res_fps
+                              ? "Mantiene resolución y FPS originales"
+                              : smartPlan.fallback_reason}
+                          </div>
+                          <div style={{ color: "var(--text-muted)" }}>
+                            Objetivo: <strong>{smartPlan.target_mb} MB</strong> ({Math.round(smartPlan.target_bitrate_kbps)} kbps) • Zona:{" "}
+                            <strong>{smartPlan.quality_zone === "green" ? "🟢 Verde" : "🟡 Amarilla (segura)"}</strong>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

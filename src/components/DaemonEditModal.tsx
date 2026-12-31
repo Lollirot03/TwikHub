@@ -495,6 +495,7 @@ export function DaemonEditModal({
                 onChange={(e) => onChange({ ...rule, auto_compress_preset: e.target.value })}
               >
                 <option value="">No comprimir automáticamente</option>
+                <option value="smart_2gb">🧠 Inteligente &lt;2GB (Auto calidad/tamaño)</option>
                 <option value="master_hevc_10bit">Maestro 10-bit HEVC</option>
                 <option value="web_1080p30">Web 1080p30 (+faststart)</option>
                 <option value="telegram_2gb">Telegram &lt;2GB</option>

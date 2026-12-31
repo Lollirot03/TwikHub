@@ -36,7 +36,12 @@ const AiSubtitleModal = lazy(() =>
 );
 import type { BatchPreviewState } from "./components/BatchPreviewModal";
 import { ContextMenu } from "./components/ContextMenu";
-import type { CustomCompressRequest, VideoCompressionAnalysis } from "./components/CompressModal";
+import type {
+  CustomCompressRequest,
+  SmartCompress2GbPlan,
+  SmartCompressProgress,
+  VideoCompressionAnalysis,
+} from "./components/CompressModal";
 import type {
   CompressCustomPreset,
   CompressOutputNameTemplate,
@@ -865,6 +870,15 @@ export default function App() {
     (preset: QuickPresetId, durationSeconds?: number): CustomCompressRequest => {
       const baseCrf = configRef.current?.compression_crf ?? 21;
       switch (preset) {
+        case "smart_2gb":
+          return {
+            mode: "target_mb",
+            codec: "hevc",
+            targetMb: 1950,
+            label: "🧠 Inteligente <2GB (Auto)",
+            smart2gb: true,
+            options: { encoder_preset: "medium", bit_depth: "10bit", audio_mode: "aac_192", container: "mp4" },
+          };
         case "telegram_2gb": {
           const isLong = (durationSeconds || 0) > 10800;
           return {
@@ -1225,7 +1239,84 @@ progressPercent: 0,
 
         const jobId = nextJob.id;
         const inputPath = nextJob.filePath;
-        const req = nextJob.request;
+        let req = nextJob.request;
+        let effectiveOptions = {
+          ...(req.options || {}),
+          low_priority: req.options?.low_priority ?? compressLowPriorityRef.current,
+        };
+
+        if (req.smart2gb) {
+          setCompressQueue((prev) =>
+            prev.map((j) =>
+              j.id === jobId
+                ? {
+                    ...j,
+                    status: "compressing",
+                    progressPercent: 1,
+                    speed: 0,
+                    etaSeconds: 0,
+                    statusText: "🧠 Iniciando análisis inteligente en todo el vídeo...",
+                  }
+                : j
+            )
+          );
+          let unlistenSmart: (() => void) | null = null;
+          try {
+            unlistenSmart = await listen<SmartCompressProgress>("smart-compress-progress", (ev) => {
+              if (ev.payload?.job_id !== jobId) return;
+              const scaledPct = Math.max(1, Math.min(12, Math.round((ev.payload.percent || 0) * 0.12)));
+              setCompressQueue((prev) =>
+                prev.map((j) =>
+                  j.id === jobId
+                    ? {
+                        ...j,
+                        progressPercent: scaledPct,
+                        statusText: `🧠 ${ev.payload.stage} (${Math.round(ev.payload.percent)}%)`,
+                      }
+                    : j
+                )
+              );
+            });
+            const plan = await invoke<SmartCompress2GbPlan>("plan_smart_2gb_compression", {
+              jobId,
+              inputPath,
+            });
+            effectiveOptions = {
+              ...effectiveOptions,
+              encoder_preset: effectiveOptions.encoder_preset || "medium",
+              bit_depth: plan.bit_depth,
+              max_height: plan.max_height,
+              max_fps: plan.max_fps,
+              fps_mode: "peak",
+              audio_mode: plan.audio_mode as typeof effectiveOptions.audio_mode,
+              container: "mp4",
+            };
+            req = {
+              mode: "target_mb",
+              codec: plan.codec,
+              targetMb: plan.target_mb,
+              label: plan.summary_label,
+              smart2gb: false,
+              options: effectiveOptions,
+            };
+            setCompressQueue((prev) =>
+              prev.map((j) =>
+                j.id === jobId
+                  ? {
+                      ...j,
+                      request: req,
+                      statusText: `${plan.summary_label} • ${plan.complexity_label}`,
+                    }
+                  : j
+              )
+            );
+          } catch (smartErr) {
+            console.warn("Smart 2GB analysis failed, falling back to default <2GB:", smartErr);
+          } finally {
+            if (unlistenSmart) unlistenSmart();
+          }
+        }
+
         const ext = req.options?.container || "mp4";
         const customDir = compressQueueOutputDirRef.current.trim();
         const nameTpl = compressOutputNameTemplateRef.current;
@@ -1244,15 +1335,11 @@ progressPercent: 0,
               const replaced = inputPath.replace(/\.(mp4|ts|mkv|mov|webm|flv|avi|m4v)$/i, `${suffix}.${ext}`);
               return replaced !== inputPath ? replaced : `${inputPath}${suffix}.${ext}`;
             })();
-        const effectiveOptions = {
-          ...(req.options || {}),
-          low_priority: req.options?.low_priority ?? compressLowPriorityRef.current,
-        };
 
         setCompressQueue((prev) =>
   prev.map((j) =>
             j.id === jobId
-              ? { ...j, status: "compressing", progressPercent: 2, speed: 0, etaSeconds: 0, statusText: `Analizando y comprimiendo (${req.label})...` }
+              ? { ...j, status: "compressing", progressPercent: Math.max(2, j.progressPercent || 0), speed: 0, etaSeconds: 0, statusText: `Comprimiendo (${req.label})...` }
               : j
           )
         );
