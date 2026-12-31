@@ -549,6 +549,7 @@ impl DaemonManager {
                 m3u8,
                 avatar_url,
                 thumb_url,
+                None,
                 Vec::new(),
                 default_save_dir,
             )
@@ -661,7 +662,7 @@ impl DaemonManager {
             format!(
                 "{}_{}_{}.{}",
                 target.channel,
-                chrono::Utc::now().format("%Y%m%d_%H%M%S"),
+                chrono::Local::now().format("%Y%m%d_%H%M%S"),
                 target.quality,
                 ext
             )
@@ -954,11 +955,12 @@ impl DaemonManager {
         video_url: String,
         avatar_url: Option<String>,
         thumb_url: Option<String>,
-        extra_videos: Vec<(String, String, Option<String>)>,
+        published_at: Option<String>,
+        extra_videos: Vec<(String, String, Option<String>, Option<String>)>,
         default_save_dir: &str,
     ) {
         let mut batch = Vec::with_capacity(1 + extra_videos.len());
-        batch.push((title.clone(), video_url.clone(), thumb_url.clone()));
+        batch.push((title.clone(), video_url.clone(), thumb_url.clone(), published_at));
         batch.extend(extra_videos);
         let batch_len = batch.len();
 
@@ -1094,7 +1096,7 @@ impl DaemonManager {
                 .unwrap_or_else(|| std::path::PathBuf::from("yt-dlp.exe"));
             let ffmpeg_path = crate::services::web::WebEngine::find_binary("ffmpeg.exe");
 
-            for (idx, (title_c, video_url, thumb_c)) in batch.into_iter().enumerate() {
+            for (idx, (title_c, video_url, thumb_c, pub_at)) in batch.into_iter().enumerate() {
                 if cancel_token.load(Ordering::Relaxed) {
                     break;
                 }
@@ -1120,7 +1122,8 @@ impl DaemonManager {
                         .map(|s| s.trim())
                         .filter(|s| !s.is_empty())
                         .unwrap_or(&cfg.filename_template);
-                    let mut vars = FileNameGenerator::create_date_vars(None);
+                    let parsed_dt = FileNameGenerator::parse_rfc3339_utc(pub_at.as_deref());
+                    let mut vars = FileNameGenerator::create_date_vars(parsed_dt);
                     vars.insert("channel", channel_name.clone());
                     vars.insert(
                         "title",
@@ -1141,7 +1144,7 @@ impl DaemonManager {
                     format!(
                         "{}_{}_{}.{}",
                         safe_ch,
-                        chrono::Utc::now().format("%Y%m%d_%H%M%S"),
+                        chrono::Local::now().format("%Y%m%d_%H%M%S"),
                         safe_title,
                         ext
                     )
@@ -1493,7 +1496,8 @@ impl DaemonManager {
             youtube_error: Option<String>,
             youtube_skipped_cooldown: bool,
             youtube_skipped_duration: Option<(u64, u64)>,
-            youtube_extra_videos: Vec<(String, String, Option<String>)>,
+            youtube_published_at: Option<String>,
+            youtube_extra_videos: Vec<(String, String, Option<String>, Option<String>)>,
         }
 
         let mut to_start_recording = Vec::new();
@@ -1790,7 +1794,7 @@ impl DaemonManager {
                                                     let extras = accepted
                                                         .iter()
                                                         .skip(1)
-                                                        .map(|v| (v.title.clone(), v.url.clone(), Some(v.thumbnail_url.clone())))
+                                                        .map(|v| (v.title.clone(), v.url.clone(), Some(v.thumbnail_url.clone()), Some(v.published_at.clone())))
                                                         .collect();
                                                     ProbeOutcome {
                                                         is_live: true,
@@ -1800,6 +1804,7 @@ impl DaemonManager {
                                                         source_m3u8: Some(first.url.clone()),
                                                         dvr_vod_id: Some(first.video_id.clone()),
                                                         youtube_new_seen_ids: Some(next_seen),
+                                                        youtube_published_at: Some(first.published_at.clone()),
                                                         youtube_extra_videos: extras,
                                                         ..Default::default()
                                                     }
@@ -2065,6 +2070,7 @@ impl DaemonManager {
                                         probe.dvr_vod_id.clone(),
                                         avatar_url.clone(),
                                         thumb_url.clone(),
+                                        probe.youtube_published_at.clone(),
                                         probe.youtube_extra_videos.clone(),
                                     ));
                                 }
@@ -2218,9 +2224,9 @@ impl DaemonManager {
         }
 
         // Trigger any new recordings
-        for (target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, yt_extras) in to_start_recording {
+        for (target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, yt_pub_at, yt_extras) in to_start_recording {
             if target.platform == "youtube" {
-                self.spawn_youtube_download(target, title, category, m3u8, avatar_url, thumb_url, yt_extras, default_save_dir).await;
+                self.spawn_youtube_download(target, title, category, m3u8, avatar_url, thumb_url, yt_pub_at, yt_extras, default_save_dir).await;
             } else {
                 self.spawn_recording(target, title, category, m3u8, dvr_vod_id, avatar_url, thumb_url, default_save_dir).await;
             }

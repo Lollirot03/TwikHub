@@ -809,7 +809,7 @@ impl WebEngine {
                 "jpg"
             };
 
-            let stamp = chrono::Utc::now().format("%Y%m%d_%H%M%S");
+            let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
             let mut suffix = 0usize;
             let dest_path = loop {
                 let candidate_name = if suffix == 0 {
