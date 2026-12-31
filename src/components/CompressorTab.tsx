@@ -51,6 +51,7 @@ export interface CompressCustomPreset {
 }
 
 export type QuickPresetId =
+  | "smart_2gb"
   | "telegram_2gb"
   | "discord_10mb"
   | "discord_25mb"
@@ -101,6 +102,7 @@ interface CompressorTabProps {
 }
 
 const BUILTIN_PRESETS: { id: QuickPresetId; label: string; title: string }[] = [
+  { id: "smart_2gb", label: "🧠 Inteligente <2GB", title: "Muestrea todo el vídeo y comprime al máximo sin zona roja bajo 2 GB" },
   { id: "telegram_2gb", label: "✈️ Telegram <2GB", title: "HEVC 10-bit • Máxima calidad bajo 2 GB" },
   { id: "discord_10mb", label: "💬 Discord <10MB", title: "H.264 / HEVC ajustado a 9.5 MB" },
   { id: "discord_25mb", label: "💬 Discord <25MB", title: "H.264 ajustado a 24 MB" },
@@ -590,15 +592,15 @@ export function CompressorTab({
               return (
                 <div
                   key={job.id}
+                  className="modern-surface-card tabular-nums"
                   style={{
-                    padding: "10px 12px",
-                    borderRadius: "9px",
-                    background: "rgba(255,255,255,0.03)",
+                    padding: "11px 14px",
+                    background: "var(--surface-subtle)",
                     border: isCompressing
                       ? "1px solid var(--accent-theme)"
                       : isJobPaused
                       ? "1px solid #f59e0b"
-                      : "1px solid rgba(255,255,255,0.07)",
+                      : "1px solid var(--border-color)",
                     display: "flex",
                     flexDirection: "column",
                     gap: "8px",
@@ -612,11 +614,12 @@ export function CompressorTab({
                         </strong>
                         <span
                           style={{
-                            fontSize: "12px",
-                            padding: "2px 7px",
+                            fontSize: "11.5px",
+                            padding: "2px 8px",
                             borderRadius: "999px",
-                            background: job.configured ? "rgba(34, 197, 94, 0.14)" : "rgba(148, 163, 184, 0.14)",
-                            color: job.configured ? "#4ade80" : "#cbd5e1",
+                            background: job.configured ? "rgba(34, 197, 94, 0.14)" : "var(--surface-subtle)",
+                            border: "1px solid var(--border-subtle)",
+                            color: job.configured ? "var(--success)" : "var(--text-muted)",
                             fontWeight: 600,
                           }}
                         >

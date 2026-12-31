@@ -40,6 +40,25 @@ pub fn open_in_file_manager(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn get_local_transmux_url(
+    path: String,
+    force_transcode: Option<bool>,
+    state: State<'_, crate::AppState>,
+) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("Ruta de archivo inválida".to_string());
+    }
+    let p = std::path::Path::new(trimmed);
+    crate::services::transmux::register_transmux_url(
+        p,
+        state.ffmpeg.get_path(),
+        force_transcode.unwrap_or(false),
+    )
+    .await
+}
+
+#[tauri::command]
 pub fn open_media_file(path: String) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {

@@ -117,6 +117,21 @@ pub async fn analyze_video_compression(
 }
 
 #[tauri::command]
+pub async fn plan_smart_2gb_compression(
+    app: AppHandle,
+    job_id: Option<String>,
+    input_path: String,
+    state: State<'_, AppState>,
+) -> Result<engine::ffmpeg::SmartCompress2GbPlan, String> {
+    let jid = job_id.unwrap_or_else(|| "modal".to_string());
+    state
+        .ffmpeg
+        .plan_smart_2gb_compression(Some(&app), &jid, &input_path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn get_video_encoder_info(state: State<'_, AppState>) -> Result<String, String> {
     let (name, _) = state.ffmpeg.detect_best_video_encoder().await;
     Ok(name)

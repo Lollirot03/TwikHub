@@ -117,8 +117,14 @@ export function HomeDashboard({
         </div>
 
         {savedLoading && savedStatusList.length === 0 ? (
-          <div style={{ padding: "32px", textAlign: "center", color: "var(--text-muted)" }}>
-            ⏳ Comprobando estado de canales seguidos en vivo...
+          <div className="skeleton-grid" aria-busy="true" aria-label="Comprobando canales en vivo">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="skeleton-card">
+                <div className="skeleton-shimmer" style={{ width: "100%", aspectRatio: "16/9" }} />
+                <div className="skeleton-shimmer" style={{ width: "70%", height: "14px" }} />
+                <div className="skeleton-shimmer" style={{ width: "45%", height: "11px" }} />
+              </div>
+            ))}
           </div>
         ) : liveChannels.length === 0 ? (
           <div className="home-no-live-card">

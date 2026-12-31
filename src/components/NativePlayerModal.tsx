@@ -180,6 +180,9 @@ export function NativePlayerModal({
   const [frameAspect, setFrameAspect] = useState<"original" | "16:9" | "9:16">("16:9");
   const [grabbingFrame, setGrabbingFrame] = useState<boolean>(false);
   const [showVodChat, setShowVodChat] = useState<boolean>(false);
+  const [transmuxUrl, setTransmuxUrl] = useState<string | null>(null);
+  const [transmuxMode, setTransmuxMode] = useState<"none" | "remux" | "transcode">("none");
+  const [transmuxLoading, setTransmuxLoading] = useState<boolean>(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const playerControlRef = useRef<CustomVideoControlHandle | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -194,8 +197,33 @@ export function NativePlayerModal({
     setMarkEnd(null);
     setCurrentTime(0);
     setDuration(0);
+    setTransmuxUrl(null);
+    setTransmuxMode("none");
+    setTransmuxLoading(false);
     setBookmarks(player?.entry.id ? loadBookmarks(player.entry.id) : []);
-  }, [player?.entry.id, player?.selectedQualityUrl]);
+
+    const localPath = player?.entry.kind === "local" ? player.entry.localPath : undefined;
+    if (localPath && /\.(mkv|ts|mov|flv|avi)$/i.test(localPath)) {
+      let cancelled = false;
+      setTransmuxLoading(true);
+      invoke<string>("get_local_transmux_url", { path: localPath, forceTranscode: false })
+        .then((u) => {
+          if (!cancelled) {
+            setTransmuxUrl(u);
+            setTransmuxMode("remux");
+          }
+        })
+        .catch(() => {
+          // Fall back to direct asset URL if transmux registration fails
+        })
+        .finally(() => {
+          if (!cancelled) setTransmuxLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [player?.entry.id, player?.entry.localPath, player?.selectedQualityUrl]);
 
   useEffect(() => {
     return () => {
@@ -397,7 +425,8 @@ export function NativePlayerModal({
     effectiveRangeStart !== null && effectiveRangeEnd !== null && effectiveRangeEnd > effectiveRangeStart + 0.5;
 
   const sortedQualities = sortQualitiesDesc(player.qualities);
-  const activeUrl = !player.loading && !player.error ? player.selectedQualityUrl || player.videoUrl : null;
+  const rawActiveUrl = !player.loading && !player.error ? player.selectedQualityUrl || player.videoUrl : null;
+  const activeUrl = transmuxUrl || rawActiveUrl;
   const items = player.items || [];
   const curIdx = player.index ?? -1;
   const hasPrev = items.length > 1 && curIdx > 0;
@@ -490,6 +519,27 @@ export function NativePlayerModal({
             <div className="video-preview-title" title={player.entry.title}>
               {player.entry.title}
             </div>
+            {!isMini && transmuxMode !== "none" && (
+              <span
+                style={{
+                  fontSize: "11px",
+                  color: "#38bdf8",
+                  background: "rgba(56, 189, 248, 0.12)",
+                  border: "1px solid rgba(56, 189, 248, 0.35)",
+                  padding: "2px 6px",
+                  borderRadius: "4px",
+                  flexShrink: 0,
+                  fontWeight: 600,
+                }}
+                title={
+                  transmuxMode === "transcode"
+                    ? "Reproducción compatible FFmpeg (10-bit/HEVC → H.264)"
+                    : "Remux instantáneo FFmpeg sin pérdida"
+                }
+              >
+                {transmuxMode === "transcode" ? "⚡ FFmpeg Compat" : "⚡ Remux FFmpeg"}
+              </span>
+            )}
             {!isMini && videoDims && videoDims.width > 0 && videoDims.height > 0 && (
               <span
                 style={{
@@ -811,10 +861,12 @@ export function NativePlayerModal({
 
         <div className="video-preview-body" style={{ display: "flex", flexDirection: "row", minHeight: 0 }}>
           <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", position: "relative", height: "100%" }}>
-          {player.loading ? (
+          {player.loading || transmuxLoading ? (
             <div style={{ textAlign: "center", padding: isMini ? "20px" : "40px", color: "var(--text-muted)" }}>
               <div className="clips-spinner" style={{ marginBottom: "10px" }}></div>
-              <div style={{ fontSize: "12.5px" }}>Cargando stream nativo...</div>
+              <div style={{ fontSize: "12.5px" }}>
+                {transmuxLoading ? "Preparando stream FFmpeg..." : "Cargando stream nativo..."}
+              </div>
             </div>
           ) : effectiveError ? (
             <div style={{ textAlign: "center", padding: "20px", color: "var(--text-main)", maxWidth: "460px" }}>
@@ -835,16 +887,29 @@ export function NativePlayerModal({
               <div style={{ fontSize: "12.5px", color: "#fbbf24", marginBottom: "12px" }}>
                 {effectiveError}
               </div>
-              {player.entry.browserUrl && (
-                <button
-                  type="button"
-                  className="ai-btn-primary"
-                  style={{ padding: "7px 14px", fontSize: "12px" }}
-                  onClick={() => onOpenBrowserUrl(player.entry.browserUrl!)}
-                >
-                  🌐 Abrir en Navegador ↗
-                </button>
-              )}
+              <div style={{ display: "flex", gap: "8px", justifyContent: "center", flexWrap: "wrap" }}>
+                {player.entry.kind === "local" && player.entry.localPath && (
+                  <button
+                    type="button"
+                    className="ai-btn-primary"
+                    style={{ padding: "7px 14px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                    onClick={() => invoke("open_media_file", { path: player.entry.localPath }).catch(console.warn)}
+                  >
+                    <Play size={13} />
+                    <span>Abrir en Reproductor Externo</span>
+                  </button>
+                )}
+                {player.entry.browserUrl && (
+                  <button
+                    type="button"
+                    className="ai-btn-primary"
+                    style={{ padding: "7px 14px", fontSize: "12px" }}
+                    onClick={() => onOpenBrowserUrl(player.entry.browserUrl!)}
+                  >
+                    🌐 Abrir en Navegador ↗
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <CustomVideoSurface
@@ -863,7 +928,28 @@ export function NativePlayerModal({
               playerControlRef={playerControlRef}
               onTimeUpdateSeconds={handleTimeUpdateSeconds}
               onShortcutAction={handleShortcutAction}
-              onError={(msg) => setStreamError(msg)}
+              onError={(msg) => {
+                if (
+                  player.entry.kind === "local" &&
+                  player.entry.localPath &&
+                  transmuxMode !== "transcode"
+                ) {
+                  setTransmuxLoading(true);
+                  invoke<string>("get_local_transmux_url", {
+                    path: player.entry.localPath,
+                    forceTranscode: true,
+                  })
+                    .then((u) => {
+                      setStreamError(null);
+                      setTransmuxUrl(u);
+                      setTransmuxMode("transcode");
+                    })
+                    .catch(() => setStreamError(msg))
+                    .finally(() => setTransmuxLoading(false));
+                  return;
+                }
+                setStreamError(msg);
+              }}
               onVideoDimensions={handleVideoDimensions}
             />
           )}

@@ -6,6 +6,7 @@ pub mod naming;
 pub mod notifications;
 pub mod secrets;
 pub mod storage;
+pub mod transmux;
 pub mod web;
 
 pub use account::{AccountManager, TwitchUserAccount};
