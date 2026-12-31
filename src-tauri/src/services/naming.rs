@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 use std::collections::HashMap;
 
 /// Generator of dynamic file names based on customizable templates
@@ -61,19 +61,33 @@ impl FileNameGenerator {
         }
     }
 
-    /// Helper to populate common date and time variables
+    /// Parses an RFC3339 / ISO-8601 timestamp string into UTC.
+    pub fn parse_rfc3339_utc(raw: Option<&str>) -> Option<DateTime<Utc>> {
+        let s = raw?.trim();
+        if s.is_empty() {
+            return None;
+        }
+        DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|dt| dt.with_timezone(&Utc))
+    }
+
+    /// Helper to populate common date and time variables converted to the user's local timezone.
     pub fn create_date_vars(dt: Option<DateTime<Utc>>) -> HashMap<&'static str, String> {
         let mut map = HashMap::new();
-        let now = dt.unwrap_or_else(Utc::now);
+        let local_dt: DateTime<Local> = match dt {
+            Some(utc) => utc.with_timezone(&Local),
+            None => Local::now(),
+        };
 
-        map.insert("date", now.format("%Y-%m-%d").to_string());
-        map.insert("year", now.format("%Y").to_string());
-        map.insert("month", now.format("%m").to_string());
-        map.insert("day", now.format("%d").to_string());
-        map.insert("time", now.format("%H-%M-%S").to_string());
-        map.insert("hour", now.format("%H").to_string());
-        map.insert("minute", now.format("%M").to_string());
-        map.insert("second", now.format("%S").to_string());
+        map.insert("date", local_dt.format("%Y-%m-%d").to_string());
+        map.insert("year", local_dt.format("%Y").to_string());
+        map.insert("month", local_dt.format("%m").to_string());
+        map.insert("day", local_dt.format("%d").to_string());
+        map.insert("time", local_dt.format("%H-%M-%S").to_string());
+        map.insert("hour", local_dt.format("%H").to_string());
+        map.insert("minute", local_dt.format("%M").to_string());
+        map.insert("second", local_dt.format("%S").to_string());
 
         map
     }
@@ -124,6 +138,16 @@ mod tests {
         assert!(filename.contains("1080p60"));
         assert!(!filename.contains(':')); // Colon must be sanitized to _
         assert!(filename.ends_with(".mp4"));
+    }
+
+    #[test]
+    fn test_create_date_vars_converts_utc_to_local() {
+        let utc = FileNameGenerator::parse_rfc3339_utc(Some("2026-12-31T03:17:00Z")).unwrap();
+        let vars = FileNameGenerator::create_date_vars(Some(utc));
+        let expected_local = utc.with_timezone(&Local);
+        assert_eq!(vars.get("date").map(String::as_str), Some(expected_local.format("%Y-%m-%d").to_string().as_str()));
+        assert_eq!(vars.get("time").map(String::as_str), Some(expected_local.format("%H-%M-%S").to_string().as_str()));
+        assert!(FileNameGenerator::parse_rfc3339_utc(Some("not-a-date")).is_none());
     }
 
     #[test]

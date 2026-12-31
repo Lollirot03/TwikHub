@@ -3247,6 +3247,7 @@ payload.is_finished &&
             title: vodInfo.title,
             resolution: defaultQual?.name || defaultQual?.resolution || "Source",
             contentType: "vod",
+            createdAt: vodInfo.created_at || null,
           });
           generatedFilename = generatedFilename.replace(/\.(mp4|mkv|ts|mov|webm|flv|avi|m4v)$/i, "");
         } catch {
@@ -3330,6 +3331,7 @@ payload.is_finished &&
             title: clipTitle,
             resolution: defaultQual?.name || defaultQual?.resolution || "1080p",
             contentType: "clip",
+            createdAt: clipInfo?.created_at || null,
           });
           generatedFilename = generatedFilename.replace(/\.(mp4|mkv|ts|mov|webm|flv|avi|m4v)$/i, "");
         } catch {
@@ -3414,6 +3416,7 @@ payload.is_finished &&
             title: clipInfo.title,
             resolution: defaultQual?.name || "Source",
             contentType: "clip",
+            createdAt: clipInfo.created_at || null,
           });
           generatedFilename = generatedFilename.replace(/\.(mp4|mkv|ts|mov|webm|flv|avi|m4v)$/i, "");
         } catch {
@@ -3493,6 +3496,7 @@ payload.is_finished &&
             title: vodInfo.title,
             resolution: defaultQual?.resolution || defaultQual?.name || "Source",
             contentType: "vod",
+            createdAt: vodInfo.created_at || null,
           });
           generatedFilename = generatedFilename.replace(/\.(mp4|mkv|ts|mov)$/i, "");
         } catch {

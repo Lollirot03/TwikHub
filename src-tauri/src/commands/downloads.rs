@@ -1141,8 +1141,10 @@ pub fn generate_file_name(
     title: String,
     resolution: String,
     content_type: String,
+    created_at: Option<String>,
 ) -> String {
-    let mut vars = FileNameGenerator::create_date_vars(None);
+    let parsed_dt = FileNameGenerator::parse_rfc3339_utc(created_at.as_deref());
+    let mut vars = FileNameGenerator::create_date_vars(parsed_dt);
     vars.insert("channel", channel);
     vars.insert("title", title);
     vars.insert("resolution", resolution);
